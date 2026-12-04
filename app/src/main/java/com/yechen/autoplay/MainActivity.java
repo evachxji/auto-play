@@ -153,8 +153,11 @@ public final class MainActivity extends Activity {
         accessibilityContainer.setPadding(dp(16), dp(10), dp(12), dp(10));
         accessibilityIcon = Ui.text(this, "", 24, Ui.INK);
         accessibilityIcon.setGravity(Gravity.CENTER);
+        accessibilityIcon.setIncludeFontPadding(false);
         accessibilityContainer.addView(accessibilityIcon, new LinearLayout.LayoutParams(dp(30), dp(44)));
         accessibilityStatus = Ui.text(this, "", 15, Ui.INK);
+        accessibilityStatus.setGravity(Gravity.CENTER_VERTICAL);
+        accessibilityStatus.setIncludeFontPadding(false);
         accessibilityStatus.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         LinearLayout.LayoutParams accessibilityTextParams = new LinearLayout.LayoutParams(0, dp(44), 1);
         accessibilityTextParams.setMargins(dp(8), 0, dp(8), 0);
