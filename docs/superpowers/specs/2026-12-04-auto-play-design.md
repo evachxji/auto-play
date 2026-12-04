@@ -11,7 +11,7 @@
 - 手机已安装 QQ 音乐 `com.tencent.qqmusic`，版本 20.5.5.8。
 - `qqmusic://qq.com/ui/dailyRecommend` 已实测可进入每日30首页面。
 - 单纯 URL Scheme 不能保证播放我的收藏；旧 `radioTab` 入口无效。
-- 当前 QQ 音乐包含 `QQMusicApiService` 和 `playFolderType`，并定义 `MYFAV_FOLDER_SONG_LIST=201`、`DAY30_SONG_LIST=108`、`PERSONAL_RADIO_FOLDER_SONG_LIST=104`。运行时可用性和授权要求必须在手机上验证。
+- 当前 QQ 音乐包含 `QQMusicApiService`。静态核对确认 `playFolderType` 虽有声明但实际抛出“不支持”，因此改用有真实实现的 `voicePlay(query, slotList)`，分别发送“播放我的收藏”“播放每日30首”“随便听听”。运行时可用性和授权要求必须在手机上验证。
 - 蓝心小 V 不作为实现依赖：未发现面向普通应用的文字命令接口，其语音能力涉及 vivo 私有权限。
 
 ## 方案与边界
@@ -36,7 +36,7 @@
 1. 校验已保存的音箱和播放来源；缺项时引导到设置。
 2. 检查蓝牙权限和适配器状态。Android 16 不允许普通应用静默开启蓝牙，因此蓝牙关闭时通过系统 `ACTION_REQUEST_ENABLE` 请求用户允许；拒绝则终止并显示原因。
 3. 根据保存的 MAC 地址找到已配对设备。通过 A2DP Profile 判断连接状态；未连接时请求连接并等待明确的连接状态，设置有限超时。
-4. 连接成功后绑定 `com.tencent.qqmusic.third.api.QQMusicApiService`，调用对应来源的 `playFolderType`。
+4. 连接成功后绑定 `com.tencent.qqmusic.third.api.QQMusicApiService`，调用 `voicePlay` 并传入所选来源对应的固定指令。
 5. 仅在 QQ 音乐返回成功或可验证的播放状态后显示成功；否则显示服务返回的错误或降级提示。
 
 重复点击“开始”时不得并发启动多个流程。Activity 销毁或进程退出时解绑服务、释放 Profile Proxy 和取消回调。
@@ -57,3 +57,4 @@
 ## 完成标准
 
 应用已安装；配置可保存；开始流程按顺序执行；三种来源均通过真实设备验证，或明确记录未通过项；所有自动化测试通过；APK 路径和验证结果可复查。
+
