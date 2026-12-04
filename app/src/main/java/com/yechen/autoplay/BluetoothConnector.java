@@ -57,7 +57,7 @@ public final class BluetoothConnector implements StartCoordinator.BluetoothGatew
                 if (bonded.getAddress().equals(address)) { device = bonded; break; }
             }
             if (device == null) { finishError("所选音箱已取消配对，请重新选择"); return; }
-            adapter.getProfileProxy(context, new BluetoothProfile.ServiceListener() {
+            boolean accepted = adapter.getProfileProxy(context, new BluetoothProfile.ServiceListener() {
                 @Override public void onServiceConnected(int profile, BluetoothProfile proxy) {
                     if (done) { adapter.closeProfileProxy(BluetoothProfile.A2DP, proxy); return; }
                     a2dp = proxy;
@@ -68,11 +68,17 @@ public final class BluetoothConnector implements StartCoordinator.BluetoothGatew
                     finishError("蓝牙音频服务已断开");
                 }
             }, BluetoothProfile.A2DP);
+            String profileProxyError = profileProxyError(accepted);
+            if (profileProxyError != null) finishError(profileProxyError);
         } catch (SecurityException e) {
             finishError("缺少附近设备权限");
         } catch (RuntimeException e) {
             finishError("蓝牙连接失败：" + e.getClass().getSimpleName());
         }
+    }
+
+    static String profileProxyError(boolean accepted) {
+        return accepted ? null : "无法连接系统蓝牙音频服务";
     }
 
     private void requestConnect() {

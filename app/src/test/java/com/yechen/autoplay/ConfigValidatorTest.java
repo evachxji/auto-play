@@ -12,4 +12,10 @@ public class ConfigValidatorTest {
     @Test public void acceptsSavedAddress() {
         assertNull(ConfigValidator.validateAddress("AA:BB:CC:DD:EE:FF"));
     }
+
+    @Test public void prefersCurrentBluetoothNameOverAddress() {
+        assertEquals("晨的AirPods", ConfigValidator.displayDeviceName("晨的AirPods", "AA:BB:CC:DD:EE:FF"));
+        assertEquals("AA:BB:CC:DD:EE:FF", ConfigValidator.displayDeviceName(null, "AA:BB:CC:DD:EE:FF"));
+        assertEquals("未配置", ConfigValidator.displayDeviceName(null, ""));
+    }
 }

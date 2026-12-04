@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">自动播放</string>
+    <string name="qqmusic_accessibility_description">仅在 QQ 音乐中点击收藏、全部播放、刷歌和播放按钮</string>
+</resources>
