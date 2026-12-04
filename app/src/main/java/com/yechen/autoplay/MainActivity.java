@@ -5,10 +5,14 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothDevice;
+import android.content.BroadcastReceiver;
 import android.content.ClipData;
 import android.content.ClipboardManager;
+import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.graphics.Typeface;
+import android.os.Build;
 import android.os.Bundle;
 import android.text.TextUtils;
 import android.view.Gravity;
@@ -21,6 +25,7 @@ import android.widget.ScrollView;
 import android.widget.Space;
 import android.widget.TextView;
 import android.widget.Toast;
+import java.util.ArrayList;
 import java.util.List;
 
 public final class MainActivity extends Activity {
@@ -41,6 +46,15 @@ public final class MainActivity extends Activity {
     private Button accessibilityAction;
     private Button startButton;
     private boolean startPending;
+    private final BroadcastReceiver bluetoothStateReceiver = new BroadcastReceiver() {
+        @Override public void onReceive(Context context, Intent intent) {
+            if (intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR)
+                    == BluetoothAdapter.STATE_ON) {
+                refreshDeviceSnapshot();
+                updateSelection();
+            }
+        }
+    };
 
     @Override protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -59,6 +73,19 @@ public final class MainActivity extends Activity {
                 startButton.setText("开始播放");
             }
         });
+        handleAutoStart(getIntent(), savedInstanceState != null);
+    }
+
+    private void handleAutoStart(Intent intent, boolean restored) {
+        if (AutoStartRequest.shouldStart(intent.getAction(), restored)) {
+            startButton.post(this::beginStart);
+        }
+    }
+
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleAutoStart(intent, false);
     }
 
     private void buildUi() {
@@ -189,27 +216,45 @@ public final class MainActivity extends Activity {
     }
 
     private void showDevicePicker() {
-        if (!bluetooth.hasPermission()) {
-            requestPermissions(new String[]{Manifest.permission.BLUETOOTH_CONNECT},
-                    REQUEST_DEVICE_PICKER_PERMISSION);
-            return;
-        }
-        List<BluetoothDevice> devices = bluetooth.getBondedDevices();
+        List<DeviceCache.Device> devices = refreshDeviceSnapshot();
         if (devices.isEmpty()) {
-            Toast.makeText(this, "暂无已配对设备，请先在系统蓝牙设置中配对", Toast.LENGTH_LONG).show();
+            if (!bluetooth.hasPermission()) {
+                requestPermissions(new String[]{Manifest.permission.BLUETOOTH_CONNECT},
+                        REQUEST_DEVICE_PICKER_PERMISSION);
+            } else {
+                Toast.makeText(this, bluetooth.isEnabled()
+                        ? "暂无已配对设备，请先在系统蓝牙设置中配对"
+                        : "暂无保存的音箱，请先开启蓝牙并配对", Toast.LENGTH_LONG).show();
+            }
             return;
         }
         PopupMenu popup = new PopupMenu(this, deviceName);
         for (int i = 0; i < devices.size(); i++) {
-            popup.getMenu().add(0, i, i, devices.get(i).getName());
+            popup.getMenu().add(0, i, i, devices.get(i).name);
         }
         popup.setOnMenuItemClickListener(item -> {
-            BluetoothDevice device = devices.get(item.getItemId());
-            config.save(device.getAddress(), config.getSource());
+            DeviceCache.Device device = devices.get(item.getItemId());
+            config.save(device.address, config.getSource());
             updateSelection();
             return true;
         });
         popup.show();
+    }
+
+    private List<DeviceCache.Device> refreshDeviceSnapshot() {
+        if (bluetooth.hasPermission() && bluetooth.isEnabled()) {
+            try {
+                List<DeviceCache.Device> devices = new ArrayList<>();
+                for (BluetoothDevice device : bluetooth.getBondedDevices()) {
+                    devices.add(new DeviceCache.Device(device.getAddress(),
+                            ConfigValidator.displayDeviceName(device.getName(), device.getAddress())));
+                }
+                config.saveDevices(devices);
+            } catch (SecurityException ignored) {
+                // Keep the last snapshot when this system denies the device list.
+            }
+        }
+        return config.getDevices();
     }
 
     private void showSourcePicker() {
@@ -317,31 +362,44 @@ public final class MainActivity extends Activity {
     @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
         if (requestCode != REQUEST_ENABLE || !startPending) return;
-        if (resultCode == RESULT_OK || bluetooth.isEnabled()) continueStart();
-        else finishPendingWithError("未开启蓝牙，已取消播放");
+        if (resultCode == RESULT_OK || bluetooth.isEnabled()) {
+            refreshDeviceSnapshot();
+            updateSelection();
+            continueStart();
+        } else finishPendingWithError("未开启蓝牙，已取消播放");
     }
 
     @Override protected void onResume() {
         super.onResume();
         AccessibilitySettings.ensureEnabled(this);
+        refreshDeviceSnapshot();
         updateSelection();
         updateAccessibilityStatus();
+    }
+
+    @Override protected void onStart() {
+        super.onStart();
+        IntentFilter filter = new IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(bluetoothStateReceiver, filter, Context.RECEIVER_EXPORTED);
+        } else {
+            registerReceiver(bluetoothStateReceiver, filter);
+        }
+    }
+
+    @Override protected void onStop() {
+        unregisterReceiver(bluetoothStateReceiver);
+        super.onStop();
     }
 
     private void updateSelection() {
         String address = config.getAddress();
         String name = null;
-        try {
-            if (bluetooth.hasPermission()) {
-                for (BluetoothDevice device : bluetooth.getBondedDevices()) {
-                    if (device.getAddress().equals(address)) {
-                        name = device.getName();
-                        break;
-                    }
-                }
+        for (DeviceCache.Device device : config.getDevices()) {
+            if (device.address.equals(address)) {
+                name = device.name;
+                break;
             }
-        } catch (SecurityException ignored) {
-            // Keep the saved address when this system denies the device name.
         }
         deviceName.setText(ConfigValidator.displayDeviceName(name, address));
         sourceName.setText(config.getSource().label());
