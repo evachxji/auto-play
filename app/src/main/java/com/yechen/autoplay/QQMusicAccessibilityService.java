@@ -74,10 +74,25 @@ public final class QQMusicAccessibilityService extends AccessibilityService {
     }
 
     @Override public void onAccessibilityEvent(AccessibilityEvent event) {
+        if (confirmBluetoothEnablePrompt(event)) return;
         if (state != null && event.getPackageName() != null
                 && "com.tencent.qqmusic".contentEquals(event.getPackageName())) {
             scheduleProcess(0);
         }
+    }
+
+    private boolean confirmBluetoothEnablePrompt(AccessibilityEvent event) {
+        CharSequence packageName = event.getPackageName();
+        if (packageName == null || !"com.android.settings".contentEquals(packageName)) return false;
+        AccessibilityNodeInfo root = getRootInActiveWindow();
+        if (root == null) return false;
+        PageSnapshot page = new PageSnapshot(root);
+        String title = page.has("自动播放请求开启蓝牙") ? "自动播放请求开启蓝牙" : null;
+        String action = page.has("允许") ? "允许" : null;
+        if (!BluetoothEnablePrompt.shouldConfirm(packageName.toString(), title, action)) return false;
+        boolean clicked = clickExact(root, "允许", true, true);
+        if (clicked) Log.i("AutoPlay", "confirmed Bluetooth enable request");
+        return clicked;
     }
 
     private void scheduleProcess(long delayMs) {
@@ -165,11 +180,13 @@ public final class QQMusicAccessibilityService extends AccessibilityService {
     }
 
     private boolean clickExact(AccessibilityNodeInfo node, String target) {
-        return clickExact(node, target, true)
-                || (!state.requiresTextFor(target) && clickExact(node, target, false));
+        return clickExact(node, target, true, state.prefersNodeClick(target))
+                || (!state.requiresTextFor(target)
+                        && clickExact(node, target, false, state.prefersNodeClick(target)));
     }
 
-    private boolean clickExact(AccessibilityNodeInfo node, String target, boolean textOnly) {
+    private boolean clickExact(AccessibilityNodeInfo node, String target, boolean textOnly,
+            boolean preferNodeClick) {
         CharSequence text = node.getText();
         CharSequence description = node.getContentDescription();
         boolean matches = textOnly
@@ -182,7 +199,7 @@ public final class QQMusicAccessibilityService extends AccessibilityService {
                 Rect bounds = new Rect();
                 clickable.getBoundsInScreen(bounds);
                 if (!bounds.isEmpty()) {
-                    if (state.prefersNodeClick(target)
+                    if (preferNodeClick
                             && clickable.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
                         return true;
                     }
@@ -196,7 +213,7 @@ public final class QQMusicAccessibilityService extends AccessibilityService {
         }
         for (int i = 0; i < node.getChildCount(); i++) {
             AccessibilityNodeInfo child = node.getChild(i);
-            if (child != null && clickExact(child, target, textOnly)) return true;
+            if (child != null && clickExact(child, target, textOnly, preferNodeClick)) return true;
         }
         return false;
     }
