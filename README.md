@@ -1,29 +1,57 @@
-# 自动播放
+# 自动播放（Auto Play）
 
-一款原生 Android 小应用：连接已配对的蓝牙音箱，打开 QQ 音乐，并通过无障碍服务播放「我的收藏」「每日30首」或「随便听听」。
+一款原生 Android 小应用：连接已配对的蓝牙音箱，打开 QQ 音乐，并通过独立的无障碍服务播放「我的收藏」「每日 30 首」或「随便听听」。
 
-## 构建与安装
+[下载 v1.0 APK](https://github.com/evachxji/auto-play/releases/download/v1.0/auto-play-v1.0.apk) · [查看 Releases](https://github.com/evachxji/auto-play/releases)
 
-环境：JDK 17、Gradle 8.8、Android SDK 36。
+## 功能
+
+- 连接已配对的蓝牙音箱，支持「我的收藏」「每日 30 首」「随便听听」3 种来源。
+- 点击主页的音箱或来源名称即可切换选择，配置保存在本地。
+- 保存设备名称和地址快照；关闭蓝牙后仍显示设备名称，并可离线切换设备。
+- 点击「开始播放」后，自动确认本应用发起的蓝牙开启弹窗，再连接所选设备。
+- 提供「AP-收藏」「AP-30首」「AP-随机」3 个快捷设置磁贴。
+- 通过 ADB 授权后可自动恢复本应用的无障碍服务，不借用、不修改 GKD 的服务或规则。
+- QQ 音乐出现未识别页面或开屏广告时只等待，不主动点击「跳过」「关闭」等按钮。
+
+## 环境要求
+
+- Android 8.0（API 26）及以上。
+- 已在系统设置中配对蓝牙音箱。
+- 已安装并登录 QQ 音乐。
+- 已在 vivo V2458A（Android 16 / API 36）和 QQ 音乐 20.5.5.8 上完成真机验证。
+
+> QQ 音乐页面文案或结构变化可能影响自动化，其他系统版本和机型需要单独验证。
+
+## 安装
+
+下载 Release 中的 `auto-play-v1.0.apk` 并安装，也可以通过 ADB 安装：
 
 ```powershell
-Set-Location D:\Document\code-aiuto-play
-gradle clean testDebugUnitTest assembleDebug
-adb install -r appuild\outputspk\debugpp-debug.apk
+adb install -r auto-play-v1.0.apk
 ```
 
-## 首次配置
+v1.0 附件由 `assembleDebug` 生成，使用本机调试密钥签名，可直接覆盖安装当前测试版。正式公开分发时建议改用独立的发布密钥。
 
-1. 点击主页的音箱名称，允许「附近设备」权限并选择已配对设备；点击播放来源名称即可切换来源。
-2. 查看主页的无障碍状态。未授权时点击「电脑授权」，在弹窗中一键复制授权命令。
-3. vivo 首次询问「自动播放想要打开 QQ 音乐」时选择「始终打开」。
-4. 点击「开始播放」。蓝牙关闭时，系统会请求用户允许开启。
+## 首次使用
 
-配置保存在 SharedPreferences 中，强制停止应用后仍会保留。
+1. 打开应用，允许「附近设备」权限。
+2. 点击主页的音箱名称，选择已配对设备；点击播放来源名称，选择播放内容。
+3. 按下一节完成无障碍授权。
+4. 点击「开始播放」。蓝牙关闭时，应用会自动确认由自己发起的系统开启弹窗。
+5. vivo 首次询问「自动播放想要打开 QQ 音乐」时，选择「始终打开」。
 
-## 自动恢复无障碍权限
+设备列表会在蓝牙开启或返回主页时刷新。关闭蓝牙不会清空设备名称和已保存的选择。
 
-参考 [GKD](https://github.com/gkd-kit/gkd) 的实现，应用声明 `WRITE_SECURE_SETTINGS`，获得授权后会在重新进入应用时写回自身的无障碍组件。已有服务（包括 GKD）会保留，不会覆盖。
+## 无障碍授权
+
+应用使用自己的 `QQMusicAccessibilityService`，负责：
+
+- 仅自动确认标题为「自动播放请求开启蓝牙」且包含「允许」的系统弹窗。
+- 在 QQ 音乐中按可见节点的文字或 content description 定位按钮。
+- 根据节点当前位置执行点击，不使用固定屏幕坐标，也不使用 OCR 或图像识别。
+
+### 自动恢复授权
 
 手机连接电脑并开启 USB 调试后，执行一次：
 
@@ -31,32 +59,82 @@ adb install -r appuild\outputspk\debugpp-debug.apk
 adb shell pm grant com.yechen.autoplay android.permission.WRITE_SECURE_SETTINGS
 ```
 
-然后强制停止并重新打开应用。可用以下命令检查：
+重新打开应用后，应用会写回自身的无障碍组件，同时保留系统中已有的其他服务。主页底部会显示「无障碍已授权」；未授权时可点击「电脑授权」复制上述命令。
+
+检查授权状态：
 
 ```powershell
 adb shell settings get secure enabled_accessibility_services
 adb shell dumpsys package com.yechen.autoplay | Select-String WRITE_SECURE_SETTINGS
 ```
 
-该授权用于自动恢复，不代表可以绕过系统限制。卸载、撤销权限、系统安全策略或厂商省电限制仍可能停用服务；遇到这些情况需要重新授权。重启手机后的恢复情况需单独验证。
+卸载、撤销权限、系统安全策略或厂商省电限制仍可能停用服务。重启手机后的恢复情况需要按机型验证。
 
-## 播放控制与广告
+### 与 GKD 的关系
 
-- 我的收藏：`我的` → `收藏` → `全部播放`。
-- 每日30首：主界面选择 `首页`；刷歌页选择 `推荐`，再进入 `每日30首` → `全部播放`。
-- 随便听听：`首页` → `刷歌`，暂停时点击 `播放`。
-- 仅点击 `isVisibleToUser()` 的节点；「收藏」优先匹配文字，避免误点底部红心。
-- 开屏广告或其他未识别页面只等待，不点击「跳过」「关闭」或通用「播放」，也不自动按返回键。GKD 可以照常执行自己的跳广告规则。
-- 页面操作最多等待 30 秒；最终通过 `AudioManager.isMusicActive()` 检查播放状态。
+本应用不调用 GKD 的 API、规则或进程，也不启停 GKD。授权恢复只追加或保留本应用的组件。QQ 音乐开屏广告可继续交给 GKD 处理，本应用不会与 GKD 争抢点击。
 
-QQ 页面文案或结构变化可能导致自动化失效。音频处于播放状态不是来源正确性的充分证明，验收时还需核对 QQ 当前页面和 `dumpsys media_session`。
+## 快捷设置磁贴
 
-## 验证
+在系统快捷设置编辑界面添加：
+
+| 磁贴 | 行为 |
+| --- | --- |
+| AP-收藏 | 保存「我的收藏」为当前来源并开始播放 |
+| AP-30首 | 保存「每日 30 首」为当前来源并开始播放 |
+| AP-随机 | 保存「随便听听」为当前来源并开始播放 |
+
+磁贴沿用主页保存的音箱。首次使用前仍需在主页选择设备并完成权限配置。
+
+## 构建与测试
+
+环境：JDK 17、Gradle 8.8、Android SDK 36。
+
+```powershell
+gradle clean testDebugUnitTest assembleDebug
+adb install --no-streaming -r app/build/outputs/apk/debug/app-debug.apk
+```
+
+仅运行单元测试：
 
 ```powershell
 gradle testDebugUnitTest
-adb shell dumpsys media_session
-adb shell run-as com.yechen.autoplay cat shared_prefs/auto_play.xml
 ```
 
-真机验收记录见 `docs/verification/2026-12-04.md`。`verification/` 中的截图和 UI 转储仅用于本地诊断，不提交到仓库。
+真机诊断：
+
+```powershell
+adb shell dumpsys media_session
+adb shell run-as com.yechen.autoplay cat shared_prefs/auto_play.xml
+adb shell dumpsys audio | Select-String mBluetoothName
+```
+
+发布前需完成干净构建、全部单元测试和真机冒烟。详细记录见 [真机验证文档](docs/verification/2026-12-04.md)。
+
+## 项目结构
+
+```text
+app/src/main/java/com/yechen/autoplay/
+├── MainActivity.java                  # 主页、设备选择、权限与启动流程
+├── BluetoothConnector.java            # A2DP 连接与超时处理
+├── DeviceCache.java                   # 蓝牙设备名称快照
+├── StartCoordinator.java              # 串行连接蓝牙并启动播放
+├── QQMusicAccessibilityService.java   # 蓝牙弹窗确认与 QQ 页面自动化
+├── AutomationState.java               # 播放来源的页面状态机
+└── AutoPlayTileService.java           # 快捷设置磁贴入口
+```
+
+## 隐私与安全边界
+
+- 应用不声明 `INTERNET` 权限，不主动上传设备名称、MAC 地址或播放配置。
+- 配置仅保存在本机 `SharedPreferences` 中。
+- 只点击用户可见的节点；「收藏」优先匹配文字，避免误点底部红心。
+- 最终播放动作要求当前页面具有所选来源的标记，避免在其他页面误点通用按钮。
+- `AudioManager.isMusicActive()` 只能证明存在音频播放，不能单独证明来源正确；真机验收还需核对 QQ 页面和媒体会话。
+
+## 已知限制
+
+- 自动化依赖 QQ 音乐当前页面结构，不保证适配所有版本。
+- 无法保证识别所有广告样式；未知页面的策略是等待，而不是猜测点击。
+- 音箱已取消配对、关机或不在附近时，会显示真实错误，不会把打开页面冒充播放成功。
+- GitHub Release 中的 APK 使用调试签名，不应作为需要密钥保密的商业发布方案。

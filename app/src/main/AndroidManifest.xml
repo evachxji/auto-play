@@ -10,6 +10,36 @@
         android:label="自动播放"
         android:theme="@style/Theme.AutoPlay">
         <service
+            android:name=".FavoritesTileService"
+            android:label="@string/tile_favorites"
+            android:icon="@drawable/ic_control"
+            android:exported="true"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+        <service
+            android:name=".Daily30TileService"
+            android:label="@string/tile_daily30"
+            android:icon="@drawable/ic_control"
+            android:exported="true"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+        <service
+            android:name=".RadioTileService"
+            android:label="@string/tile_radio"
+            android:icon="@drawable/ic_control"
+            android:exported="true"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+        <service
             android:name=".QQMusicAccessibilityService"
             android:label="QQ 音乐播放控制"
             android:exported="true"

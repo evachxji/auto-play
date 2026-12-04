@@ -1,4 +1,7 @@
 <resources>
     <string name="app_name">自动播放</string>
-    <string name="qqmusic_accessibility_description">仅在 QQ 音乐中点击收藏、全部播放、刷歌和播放按钮</string>
+    <string name="tile_favorites">AP-收藏</string>
+    <string name="tile_daily30">AP-30首</string>
+    <string name="tile_radio">AP-随机</string>
+    <string name="qqmusic_accessibility_description">自动确认本应用的蓝牙开启请求，并在 QQ 音乐中点击收藏、全部播放、刷歌和播放按钮</string>
 </resources>
