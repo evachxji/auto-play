@@ -2,34 +2,43 @@ package com.yechen.autoplay;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothDevice;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Intent;
 import android.graphics.Typeface;
 import android.os.Bundle;
-import android.provider.Settings;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
-import android.widget.FrameLayout;
-import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.PopupMenu;
 import android.widget.ScrollView;
 import android.widget.Space;
 import android.widget.TextView;
+import android.widget.Toast;
+import java.util.List;
 
 public final class MainActivity extends Activity {
     private static final int REQUEST_PERMISSION = 10;
     private static final int REQUEST_ENABLE = 11;
+    private static final int REQUEST_DEVICE_PICKER_PERMISSION = 12;
+    private static final String ACCESSIBILITY_COMMAND =
+            "adb shell pm grant com.yechen.autoplay android.permission.WRITE_SECURE_SETTINGS";
     private ConfigStore config;
     private BluetoothConnector bluetooth;
     private QQMusicPlayer music;
     private StartCoordinator coordinator;
     private TextView deviceName;
     private TextView sourceName;
-    private TextView status;
+    private LinearLayout accessibilityContainer;
+    private TextView accessibilityIcon;
+    private TextView accessibilityStatus;
+    private Button accessibilityAction;
     private Button startButton;
     private boolean startPending;
 
@@ -40,10 +49,15 @@ public final class MainActivity extends Activity {
         music = new QQMusicPlayer(this);
         buildUi();
         coordinator = new StartCoordinator(bluetooth, music, new StartCoordinator.Callback() {
-            @Override public void onStatus(String message) { status.setText(message); }
-            @Override public void onSuccess(String message) { status.setText(message); }
-            @Override public void onError(String message) { status.setText(message); }
-            @Override public void onFinished() { startButton.setEnabled(true); }
+            @Override public void onStatus(String message) { startButton.setText(message); }
+            @Override public void onSuccess(String message) {}
+            @Override public void onError(String message) {
+                Toast.makeText(MainActivity.this, message, Toast.LENGTH_LONG).show();
+            }
+            @Override public void onFinished() {
+                startButton.setEnabled(true);
+                startButton.setText("开始播放");
+            }
         });
     }
 
@@ -58,26 +72,16 @@ public final class MainActivity extends Activity {
             return insets;
         });
 
-        LinearLayout toolbar = new LinearLayout(this);
-        toolbar.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout titles = new LinearLayout(this);
         titles.setOrientation(LinearLayout.VERTICAL);
         TextView eyebrow = Ui.text(this, "AUTO PLAY", 11, Ui.MUTED);
         eyebrow.setLetterSpacing(0.18f);
         eyebrow.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         titles.addView(eyebrow);
-        TextView title = Ui.text(this, "自动播放", 27, Ui.INK);
+        TextView title = Ui.text(this, "自动播放", 30, Ui.INK);
         title.setTypeface(Typeface.create("sans-serif-black", Typeface.BOLD));
         titles.addView(title);
-        toolbar.addView(titles, new LinearLayout.LayoutParams(0, dp(68), 1));
-        ImageButton settings = new ImageButton(this);
-        settings.setImageResource(R.drawable.ic_settings);
-        settings.setColorFilter(Ui.ACCENT);
-        settings.setContentDescription("设置");
-        settings.setBackground(Ui.rounded(this, Ui.INK, 18));
-        settings.setOnClickListener(v -> openSettings());
-        toolbar.addView(settings, new LinearLayout.LayoutParams(dp(52), dp(52)));
-        root.addView(toolbar);
+        root.addView(titles, new LinearLayout.LayoutParams(-1, dp(76)));
 
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
@@ -87,15 +91,14 @@ public final class MainActivity extends Activity {
         scroll.addView(content, new ScrollView.LayoutParams(-1, -1));
         root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
 
-        Space topSpace = new Space(this);
-        content.addView(topSpace, new LinearLayout.LayoutParams(1, 0, 0.45f));
+        content.addView(new Space(this), new LinearLayout.LayoutParams(1, 0, 0.4f));
         TextView headline = Ui.text(this, "音箱就位，\n即刻开听。", 38, Ui.INK);
         headline.setTypeface(Typeface.create("sans-serif-black", Typeface.BOLD));
         headline.setLineSpacing(dp(5), 1);
         LinearLayout.LayoutParams headlineParams = new LinearLayout.LayoutParams(-1, -2);
         headlineParams.setMargins(0, dp(28), 0, 0);
         content.addView(headline, headlineParams);
-        TextView subtitle = Ui.text(this, "连接蓝牙音箱，让 QQ 音乐接着唱。", 15, Ui.MUTED);
+        TextView subtitle = Ui.text(this, "点选音箱和来源，剩下的交给自动播放。", 15, Ui.MUTED);
         LinearLayout.LayoutParams subtitleParams = new LinearLayout.LayoutParams(-1, -2);
         subtitleParams.setMargins(0, dp(12), 0, dp(26));
         content.addView(subtitle, subtitleParams);
@@ -105,25 +108,27 @@ public final class MainActivity extends Activity {
         deviceRow.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout deviceInfo = new LinearLayout(this);
         deviceInfo.setOrientation(LinearLayout.VERTICAL);
+        deviceInfo.setOnClickListener(v -> showDevicePicker());
         deviceInfo.addView(Ui.text(this, "当前音箱", 13, Ui.MUTED));
-        deviceName = Ui.text(this, "", 25, Ui.INK);
+        LinearLayout deviceNameRow = new LinearLayout(this);
+        deviceNameRow.setGravity(Gravity.CENTER_VERTICAL);
+        deviceName = Ui.text(this, "", 24, Ui.INK);
         deviceName.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         deviceName.setMaxLines(2);
         deviceName.setEllipsize(TextUtils.TruncateAt.END);
+        deviceNameRow.addView(deviceName, new LinearLayout.LayoutParams(0, -2, 1));
+        TextView deviceArrow = Ui.text(this, "▾", 22, Ui.MUTED);
+        deviceNameRow.addView(deviceArrow);
         LinearLayout.LayoutParams nameParams = new LinearLayout.LayoutParams(-1, -2);
         nameParams.setMargins(0, dp(7), 0, 0);
-        deviceInfo.addView(deviceName, nameParams);
+        deviceInfo.addView(deviceNameRow, nameParams);
         deviceRow.addView(deviceInfo, new LinearLayout.LayoutParams(0, -2, 1));
-        FrameLayout playMark = new FrameLayout(this);
-        playMark.setBackground(Ui.rounded(this, Ui.ACCENT, 24));
-        ImageView playIcon = new ImageView(this);
-        playIcon.setImageResource(R.drawable.ic_play_arrow);
-        playIcon.setContentDescription("播放");
-        FrameLayout.LayoutParams playParams = new FrameLayout.LayoutParams(dp(34), dp(34), Gravity.CENTER);
-        playMark.addView(playIcon, playParams);
-        LinearLayout.LayoutParams markParams = new LinearLayout.LayoutParams(dp(72), dp(72));
-        markParams.setMargins(dp(14), 0, 0, 0);
-        deviceRow.addView(playMark, markParams);
+        ImageView logo = new ImageView(this);
+        logo.setImageResource(R.mipmap.ic_launcher);
+        logo.setContentDescription("自动播放");
+        LinearLayout.LayoutParams logoParams = new LinearLayout.LayoutParams(dp(76), dp(76));
+        logoParams.setMargins(dp(14), 0, 0, 0);
+        deviceRow.addView(logo, logoParams);
         card.addView(deviceRow);
 
         View divider = new View(this);
@@ -133,22 +138,39 @@ public final class MainActivity extends Activity {
         card.addView(divider, dividerParams);
         LinearLayout sourceRow = new LinearLayout(this);
         sourceRow.setGravity(Gravity.CENTER_VERTICAL);
+        sourceRow.setOnClickListener(v -> showSourcePicker());
         sourceRow.addView(Ui.text(this, "播放来源", 14, Ui.MUTED), new LinearLayout.LayoutParams(0, -2, 1));
         sourceName = Ui.text(this, "", 17, Ui.INK);
         sourceName.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         sourceRow.addView(sourceName);
+        TextView sourceArrow = Ui.text(this, "  ▾", 18, Ui.MUTED);
+        sourceRow.addView(sourceArrow);
         card.addView(sourceRow);
         content.addView(card);
 
-        status = Ui.text(this, "准备就绪", 15, Ui.INK);
-        status.setGravity(Gravity.CENTER);
-        status.setPadding(dp(16), dp(14), dp(16), dp(14));
-        status.setBackground(Ui.rounded(this, 0xFFE8EBE2, 16));
-        LinearLayout.LayoutParams statusParams = new LinearLayout.LayoutParams(-1, -2);
-        statusParams.setMargins(0, dp(18), 0, dp(20));
-        content.addView(status, statusParams);
-        Space bottomSpace = new Space(this);
-        content.addView(bottomSpace, new LinearLayout.LayoutParams(1, 0, 0.55f));
+        accessibilityContainer = new LinearLayout(this);
+        accessibilityContainer.setGravity(Gravity.CENTER_VERTICAL);
+        accessibilityContainer.setPadding(dp(16), dp(10), dp(12), dp(10));
+        accessibilityIcon = Ui.text(this, "", 24, Ui.INK);
+        accessibilityIcon.setGravity(Gravity.CENTER);
+        accessibilityContainer.addView(accessibilityIcon, new LinearLayout.LayoutParams(dp(30), dp(44)));
+        accessibilityStatus = Ui.text(this, "", 15, Ui.INK);
+        accessibilityStatus.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        LinearLayout.LayoutParams accessibilityTextParams = new LinearLayout.LayoutParams(0, dp(44), 1);
+        accessibilityTextParams.setMargins(dp(8), 0, dp(8), 0);
+        accessibilityContainer.addView(accessibilityStatus, accessibilityTextParams);
+        accessibilityAction = new Button(this);
+        accessibilityAction.setText("电脑授权");
+        Ui.styleSecondary(accessibilityAction);
+        accessibilityAction.setOnClickListener(v -> showAccessibilityGuide());
+        accessibilityContainer.addView(accessibilityAction, new LinearLayout.LayoutParams(-2, dp(44)));
+        accessibilityContainer.setOnClickListener(v -> {
+            if (!QQMusicAccessibilityService.isEnabled(this)) showAccessibilityGuide();
+        });
+        LinearLayout.LayoutParams accessibilityParams = new LinearLayout.LayoutParams(-1, -2);
+        accessibilityParams.setMargins(0, dp(18), 0, dp(20));
+        content.addView(accessibilityContainer, accessibilityParams);
+        content.addView(new Space(this), new LinearLayout.LayoutParams(1, 0, 0.55f));
 
         startButton = new Button(this);
         startButton.setText("开始播放");
@@ -163,21 +185,87 @@ public final class MainActivity extends Activity {
         setContentView(root);
     }
 
-    private void openSettings() {
-        startActivity(new Intent(this, SettingsActivity.class));
+    private void showDevicePicker() {
+        if (!bluetooth.hasPermission()) {
+            requestPermissions(new String[]{Manifest.permission.BLUETOOTH_CONNECT},
+                    REQUEST_DEVICE_PICKER_PERMISSION);
+            return;
+        }
+        List<BluetoothDevice> devices = bluetooth.getBondedDevices();
+        if (devices.isEmpty()) {
+            Toast.makeText(this, "暂无已配对设备，请先在系统蓝牙设置中配对", Toast.LENGTH_LONG).show();
+            return;
+        }
+        PopupMenu popup = new PopupMenu(this, deviceName);
+        for (int i = 0; i < devices.size(); i++) {
+            popup.getMenu().add(0, i, i, devices.get(i).getName());
+        }
+        popup.setOnMenuItemClickListener(item -> {
+            BluetoothDevice device = devices.get(item.getItemId());
+            config.save(device.getAddress(), config.getSource());
+            updateSelection();
+            return true;
+        });
+        popup.show();
+    }
+
+    private void showSourcePicker() {
+        PlaybackSource[] sources = PlaybackSource.values();
+        PopupMenu popup = new PopupMenu(this, sourceName);
+        for (int i = 0; i < sources.length; i++) popup.getMenu().add(0, i, i, sources[i].label());
+        popup.setOnMenuItemClickListener(item -> {
+            config.save(config.getAddress(), sources[item.getItemId()]);
+            updateSelection();
+            return true;
+        });
+        popup.show();
+    }
+
+    private void showAccessibilityGuide() {
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(dp(24), dp(8), dp(24), 0);
+        TextView guide = Ui.text(this,
+                "1. 用 USB 连接手机和电脑，并开启 USB 调试。\n"
+                        + "2. 在电脑终端执行下方命令。\n"
+                        + "3. 回到本应用，系统会自动恢复本应用的无障碍服务。",
+                15, Ui.INK);
+        guide.setLineSpacing(0, 1.25f);
+        content.addView(guide);
+        TextView command = Ui.text(this, ACCESSIBILITY_COMMAND, 13, Ui.ACCENT);
+        command.setTypeface(Typeface.MONOSPACE);
+        command.setTextIsSelectable(true);
+        command.setPadding(dp(14), dp(14), dp(14), dp(14));
+        command.setBackground(Ui.rounded(this, Ui.INK, 14));
+        LinearLayout.LayoutParams commandParams = new LinearLayout.LayoutParams(-1, -2);
+        commandParams.setMargins(0, dp(18), 0, dp(8));
+        content.addView(command, commandParams);
+        new AlertDialog.Builder(this)
+                .setTitle("电脑授权")
+                .setView(content)
+                .setPositiveButton("一键复制", (dialog, which) -> copyAccessibilityCommand())
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    private void copyAccessibilityCommand() {
+        ClipboardManager clipboard = getSystemService(ClipboardManager.class);
+        if (clipboard != null) {
+            clipboard.setPrimaryClip(ClipData.newPlainText("无障碍授权命令", ACCESSIBILITY_COMMAND));
+            Toast.makeText(this, "授权命令已复制", Toast.LENGTH_SHORT).show();
+        }
     }
 
     private void beginStart() {
         String error = ConfigValidator.validateAddress(config.getAddress());
         if (error != null) {
-            status.setText(error);
-            openSettings();
+            Toast.makeText(this, error, Toast.LENGTH_SHORT).show();
+            showDevicePicker();
             return;
         }
         AccessibilitySettings.ensureEnabled(this);
         if (!QQMusicAccessibilityService.isEnabled(this)) {
-            status.setText("请允许“QQ 音乐播放控制”的无障碍权限");
-            startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
+            showAccessibilityGuide();
             return;
         }
         startButton.setEnabled(false);
@@ -201,18 +289,23 @@ public final class MainActivity extends Activity {
             }
         }
         startPending = false;
-        status.setText("正在连接蓝牙音箱…");
         coordinator.start(config.getAddress(), config.getSource());
     }
 
     private void finishPendingWithError(String message) {
         startPending = false;
         startButton.setEnabled(true);
-        status.setText(message);
+        startButton.setText("开始播放");
+        Toast.makeText(this, message, Toast.LENGTH_LONG).show();
     }
 
     @Override public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == REQUEST_DEVICE_PICKER_PERMISSION) {
+            if (bluetooth.hasPermission()) showDevicePicker();
+            else Toast.makeText(this, "需要“附近设备”权限才能选择音箱", Toast.LENGTH_LONG).show();
+            return;
+        }
         if (requestCode != REQUEST_PERMISSION || !startPending) return;
         if (bluetooth.hasPermission()) continueStart();
         else finishPendingWithError("需要“附近设备”权限才能连接音箱");
@@ -228,6 +321,11 @@ public final class MainActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         AccessibilitySettings.ensureEnabled(this);
+        updateSelection();
+        updateAccessibilityStatus();
+    }
+
+    private void updateSelection() {
         String address = config.getAddress();
         String name = null;
         try {
@@ -244,6 +342,15 @@ public final class MainActivity extends Activity {
         }
         deviceName.setText(ConfigValidator.displayDeviceName(name, address));
         sourceName.setText(config.getSource().label());
+    }
+
+    private void updateAccessibilityStatus() {
+        boolean enabled = QQMusicAccessibilityService.isEnabled(this);
+        accessibilityIcon.setText(enabled ? "✓" : "×");
+        accessibilityIcon.setTextColor(enabled ? 0xFF4B691E : 0xFFD94A3D);
+        accessibilityStatus.setText(enabled ? "无障碍已授权" : "无障碍未授权");
+        accessibilityContainer.setBackground(Ui.rounded(this, enabled ? 0xFFE8EBE2 : 0xFFFFE9E0, 16));
+        accessibilityAction.setVisibility(enabled ? View.GONE : View.VISIBLE);
     }
 
     @Override protected void onDestroy() {
