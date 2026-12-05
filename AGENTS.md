@@ -19,6 +19,7 @@
 4. 不要推倒重来，不要把历史真机结果当成当前代码已经通过。
 5. 不要提交 `local.properties`、`.gradle/`、构建产物、截图、UI 转储或本地密钥。
 6. 未经用户明确要求，不要推送、改写历史、强制推送或删除分支。
+7. release 签名必须从已忽略的 `keystore.properties` 读取；不要提交 `release.keystore`、密码或 CI 密钥明文。
 
 ## 常用命令
 
@@ -26,9 +27,9 @@
 
 ```powershell
 Set-Location D:\Document\code-ai\auto-play
-gradle clean testDebugUnitTest assembleDebug
+gradle clean testDebugUnitTest assembleRelease
 adb devices -l
-adb install --no-streaming -r app/build/outputs/apk/debug/app-debug.apk
+adb install --no-streaming -r app/build/outputs/apk/release/app-release.apk
 adb shell am start -W -n com.yechen.autoplay/.MainActivity
 ```
 
@@ -38,7 +39,6 @@ adb shell am start -W -n com.yechen.autoplay/.MainActivity
 adb shell dumpsys media_session
 adb shell dumpsys audio | Select-String mBluetoothName
 adb shell settings get secure enabled_accessibility_services
-adb shell run-as com.yechen.autoplay cat shared_prefs/auto_play.xml
 ```
 
 ## 核心流程
@@ -123,7 +123,7 @@ adb shell pm grant com.yechen.autoplay android.permission.WRITE_SECURE_SETTINGS
 
 提交或发布前：
 
-1. 运行 `gradle clean testDebugUnitTest assembleDebug`，确认构建成功且测试 0 失败。
+1. 运行 `gradle clean testDebugUnitTest assembleRelease`，确认构建成功且测试 0 失败。
 2. 安装最终 APK，至少验证主页显示、设备选择和一种播放来源。
 3. 涉及蓝牙时验证：关闭蓝牙 → 开始 → 自动确认 → 连接所选设备。
 4. 涉及 QQ 自动化时核对页面、日志和 `dumpsys media_session`。

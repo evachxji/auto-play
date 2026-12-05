@@ -31,7 +31,7 @@
 adb install -r auto-play-v1.0.apk
 ```
 
-v1.0 附件由 `assembleDebug` 生成，使用本机调试密钥签名，可直接覆盖安装当前测试版。正式公开分发时建议改用独立的发布密钥。
+v1.0 附件由 `assembleRelease` 生成，使用独立 release keystore 签名。旧 debug 版与 release 版证书不同，已安装旧版的用户需要先卸载再安装；卸载会清除本应用配置。
 
 ## 首次使用
 
@@ -86,14 +86,43 @@ adb shell dumpsys package com.yechen.autoplay | Select-String WRITE_SECURE_SETTI
 
 磁贴沿用主页保存的音箱。首次使用前仍需在主页选择设备并完成权限配置。
 
+## Release 签名
+
+在项目根目录生成独立密钥库（命令会交互式询问密码，不要把密码写进脚本）：
+
+```powershell
+keytool -genkeypair -v -storetype JKS -keystore release.keystore -alias auto-play -keyalg RSA -keysize 2048 -validity 10000
+```
+
+在根目录创建 `keystore.properties`：
+
+```properties
+storeFile=release.keystore
+storePassword=你的密钥库密码
+keyAlias=auto-play
+keyPassword=你的密钥密码
+```
+
+`keystore.properties` 和 `release.keystore` 均已加入 `.gitignore`。请立即备份这两个文件，并单独妥善保存密码；丢失后将无法发布可覆盖升级的版本。
+
 ## 构建与测试
 
 环境：JDK 17、Gradle 8.8、Android SDK 36。
 
 ```powershell
-gradle clean testDebugUnitTest assembleDebug
-adb install --no-streaming -r app/build/outputs/apk/debug/app-debug.apk
+gradle clean testDebugUnitTest assembleRelease
+adb install --no-streaming -r app/build/outputs/apk/release/app-release.apk
 ```
+
+验证 release 签名（将 Build Tools 版本换成本机已安装版本）：
+
+```powershell
+$tools = "$env:LOCALAPPDATA\Android\Sdk\build-tools\37.0.0"
+& "$tools\apksigner.bat" verify --verbose --print-certs app/build/outputs/apk/release/app-release.apk
+& "$tools\aapt.exe" dump xmltree app/build/outputs/apk/release/app-release.apk AndroidManifest.xml | Select-String debuggable
+```
+
+签名输出应显示 `Verifies` 和 `CN=auto-play`，不应出现 `CN=Android Debug`；第二条命令不应有输出。
 
 仅运行单元测试：
 
@@ -105,7 +134,6 @@ gradle testDebugUnitTest
 
 ```powershell
 adb shell dumpsys media_session
-adb shell run-as com.yechen.autoplay cat shared_prefs/auto_play.xml
 adb shell dumpsys audio | Select-String mBluetoothName
 ```
 
@@ -137,4 +165,4 @@ app/src/main/java/com/yechen/autoplay/
 - 自动化依赖 QQ 音乐当前页面结构，不保证适配所有版本。
 - 无法保证识别所有广告样式；未知页面的策略是等待，而不是猜测点击。
 - 音箱已取消配对、关机或不在附近时，会显示真实错误，不会把打开页面冒充播放成功。
-- GitHub Release 中的 APK 使用调试签名，不应作为需要密钥保密的商业发布方案。
+- 旧 debug 版与 release 版签名不同，不能覆盖升级；需先卸载旧版，且卸载会清除应用配置。
