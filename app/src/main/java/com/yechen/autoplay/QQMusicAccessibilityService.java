@@ -4,6 +4,7 @@ import android.accessibilityservice.AccessibilityService;
 import android.accessibilityservice.GestureDescription;
 import android.content.ComponentName;
 import android.content.Context;
+import android.content.Intent;
 import android.graphics.Path;
 import android.graphics.Rect;
 import android.media.AudioManager;
@@ -19,17 +20,37 @@ import java.util.Set;
 
 public final class QQMusicAccessibilityService extends AccessibilityService {
     private static final long TIMEOUT_MS = 30_000;
+    private static final String CAST_BUTTON_ID =
+            "com.cctv.yangshipin.app.androidp:id/icon_dlna_entry";
+    private static final String PLAYER_CONTAINER_ID =
+            "com.cctv.yangshipin.app.androidp:id/ll_player_container";
+    private static final String CHANNEL_NAME_ID =
+            "com.cctv.yangshipin.app.androidp:id/tv_channel_name";
+    private static final String CHANNEL_LIST_ID =
+            "com.cctv.yangshipin.app.androidp:id/data_channel";
+    private static final String RECENTS_PACKAGE = "com.bbk.launcher2";
+    private static final String SELF_PACKAGE = "com.yechen.autoplay";
+    private static final String RECENTS_LABEL_ID = "com.vivo.recents:id/label";
+    private static final String RECENTS_SNAPSHOT_ID = "com.vivo.recents:id/snapshot";
     private static QQMusicAccessibilityService instance;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable processRunnable = new Runnable() {
         @Override public void run() { processWindow(); }
     };
     private AutomationState state;
+    private ProjectionAutomationState projectionState;
+    private long projectionReadyAt;
+    private long lastProjectionActionAt;
+    private long lastProjectionLogAt;
+    private long projectionShortcutFallbackAt;
+    private int projectionShortcutSwipes;
     private StartCoordinator.ResultCallback callback;
     private PlaybackSource source;
     private boolean verifying;
     private long startedAt;
     private long lastBackAt;
+
+    public static boolean isReady() { return instance != null; }
 
     public static boolean isEnabled(Context context) {
         String enabled = Settings.Secure.getString(context.getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
@@ -48,6 +69,50 @@ public final class QQMusicAccessibilityService extends AccessibilityService {
             return;
         }
         instance.startInternal(source, callback);
+    }
+
+    public static void startProjector(StartCoordinator.ResultCallback callback) {
+        if (instance == null) {
+            callback.onError("极米开机控制尚未就绪，请稍后重试");
+            return;
+        }
+        instance.startProjectionInternal(ProjectionAutomationState.powerOn(), callback);
+    }
+
+    public static void startCast(TvChannel channel, StartCoordinator.ResultCallback callback) {
+        if (instance == null) {
+            callback.onError("央视频投屏控制尚未就绪，请稍后重试");
+            return;
+        }
+        instance.startProjectionInternal(ProjectionAutomationState.cast(channel), callback);
+    }
+
+    public static void startCastShortcut(TvChannel channel, StartCoordinator.ResultCallback callback) {
+        if (instance == null) {
+            callback.onError("央视频投屏控制尚未就绪，请稍后重试");
+            return;
+        }
+        instance.startProjectionInternal(ProjectionAutomationState.shortcutCast(channel), callback);
+    }
+
+    private void startProjectionInternal(ProjectionAutomationState projection,
+            StartCoordinator.ResultCallback callback) {
+        cancelInternal();
+        projectionState = projection;
+        this.callback = callback;
+        projectionReadyAt = 0;
+        lastProjectionActionAt = 0;
+        projectionShortcutFallbackAt = projection.isShortcut()
+                ? SystemClock.elapsedRealtime() + 60_000 : 0;
+        projectionShortcutSwipes = 0;
+        boolean projector = projection.isProjector();
+        Log.i("AutoPlay", projector ? "start XGIMI power on"
+                : projection.isShortcut() ? "start Yangshipin shortcut cast " + projection.channel().id()
+                : "start Yangshipin cast " + projection.channel().id());
+        handler.postDelayed(() -> finishError(projector
+                ? "等待极米开机超时，请检查蓝牙权限和投影仪状态"
+                : "等待央视频投屏超时，请确认频道可播放且极米与手机在同一 Wi-Fi"), projection.timeoutMs());
+        scheduleProcess(0);
     }
 
     public static void cancelPending() {
@@ -78,6 +143,13 @@ public final class QQMusicAccessibilityService extends AccessibilityService {
         if (state != null && event.getPackageName() != null
                 && "com.tencent.qqmusic".contentEquals(event.getPackageName())) {
             scheduleProcess(0);
+        } else if (projectionState != null && event.getPackageName() != null
+                && (projectionState.expectedPackage().contentEquals(event.getPackageName())
+                || (projectionState.step() == ProjectionAutomationState.POWER_RETURN
+                && RECENTS_PACKAGE.contentEquals(event.getPackageName()))
+                || (projectionState.isShortcut()
+                && RECENTS_PACKAGE.contentEquals(event.getPackageName())))) {
+            scheduleProcess(0);
         }
     }
 
@@ -96,13 +168,17 @@ public final class QQMusicAccessibilityService extends AccessibilityService {
     }
 
     private void scheduleProcess(long delayMs) {
-        if (state == null) return;
+        if (state == null && projectionState == null) return;
         handler.removeCallbacks(processRunnable);
         if (delayMs == 0) handler.post(processRunnable);
         else handler.postDelayed(processRunnable, delayMs);
     }
 
     private void processWindow() {
+        if (projectionState != null) {
+            processProjectionWindow();
+            return;
+        }
         if (state == null) return;
         if (verifying) {
             verifyPlayback();
@@ -179,10 +255,372 @@ public final class QQMusicAccessibilityService extends AccessibilityService {
         scheduleProcess(250);
     }
 
+    private void processProjectionWindow() {
+        AccessibilityNodeInfo root = getRootInActiveWindow();
+        if (root == null || root.getPackageName() == null) {
+            scheduleProcess(250);
+            return;
+        }
+        if (projectionState.isShortcut()
+                && projectionState.step() == ProjectionAutomationState.SHORTCUT_HOME) {
+            performGlobalAction(GLOBAL_ACTION_HOME);
+            lastProjectionActionAt = SystemClock.elapsedRealtime();
+            projectionState.advance();
+            scheduleProcess(500);
+            return;
+        }
+        if (projectionState.isShortcut()
+                && projectionState.step() == ProjectionAutomationState.SHORTCUT_CLICK) {
+            if (SystemClock.elapsedRealtime() >= projectionShortcutFallbackAt) {
+                fallbackShortcutToFull("未找到央视频桌面快捷入口");
+            } else if (clickExact(root, "央视频投屏")) {
+                Log.i("AutoPlay", "clicked Yangshipin desktop shortcut");
+                projectionState.advance();
+            } else if (SystemClock.elapsedRealtime() - lastProjectionActionAt > 700) {
+                if (ProjectionShortcut.canSwipeToFindIcon(projectionShortcutSwipes)
+                        && swipeLauncherLeft(root)) {
+                    projectionShortcutSwipes++;
+                    lastProjectionActionAt = SystemClock.elapsedRealtime();
+                } else {
+                    fallbackShortcutToFull("未找到央视频桌面快捷入口");
+                }
+            }
+            scheduleProcess(300);
+            return;
+        }
+        if (projectionState.step() == ProjectionAutomationState.POWER_RETURN) {
+            processPowerReturn(root);
+            return;
+        }
+        if (!projectionState.expectedPackage().contentEquals(root.getPackageName())) {
+            scheduleProcess(250);
+            return;
+        }
+        PageSnapshot page = new PageSnapshot(root);
+        if (projectionState.isProjector()) {
+            processProjector(root, page);
+            return;
+        }
+        switch (projectionState.step()) {
+            case ProjectionAutomationState.ENTER_TV:
+                if (page.has("展开全部频道") || page.has("收起") || page.hasId(CAST_BUTTON_ID)) {
+                    projectionState.advance();
+                } else {
+                    clickExact(root, "电视");
+                }
+                break;
+            case ProjectionAutomationState.SELECT_CCTV:
+                if (clickExact(root, "CCTV")) projectionState.advance();
+                break;
+            case ProjectionAutomationState.OPEN_CHANNELS:
+                if (page.has("收起")) {
+                    if (hasCatalogChannel(page)) projectionState.advance();
+                    else clickExact(root, "CCTV");
+                } else clickExact(root, "展开全部频道");
+                break;
+            case ProjectionAutomationState.SELECT_CHANNEL:
+                if (!page.has("收起")) break;
+                if (!hasCatalogChannel(page)) {
+                    clickExact(root, "CCTV");
+                    break;
+                }
+                if (clickChannel(root, projectionState.channel())) {
+                    Log.i("AutoPlay", "selected channel " + projectionState.channel().id());
+                    lastProjectionActionAt = SystemClock.elapsedRealtime();
+                    projectionState.advance();
+                } else {
+                    scrollChannels(root);
+                }
+                break;
+            case ProjectionAutomationState.OPEN_CAST:
+                long castNow = SystemClock.elapsedRealtime();
+                boolean castDiagnostic = castNow - lastProjectionLogAt > 2_000;
+                if (castDiagnostic) {
+                    lastProjectionLogAt = castNow;
+                    Log.i("AutoPlay", "cast page: castButton=" + page.hasId(CAST_BUTTON_ID)
+                            + ", player=" + page.hasId(PLAYER_CONTAINER_ID)
+                            + ", programGuide=" + page.has("节目单"));
+                }
+                if (isCastingToDefault(page)) {
+                    finishSuccess();
+                    return;
+                }
+                if (page.has("收起")) {
+                    if (SystemClock.elapsedRealtime() - lastProjectionActionAt > 1_500
+                            && clickExact(root, "收起")) {
+                        lastProjectionActionAt = SystemClock.elapsedRealtime();
+                    }
+                } else if (clickById(root, CAST_BUTTON_ID)) {
+                    Log.i("AutoPlay", "opened cast device picker");
+                    lastProjectionActionAt = SystemClock.elapsedRealtime();
+                    projectionState.advance();
+                } else if (page.has("节目单")
+                        && SystemClock.elapsedRealtime() - lastProjectionActionAt > 2_000) {
+                    boolean showControls = clickByIdGesture(root, PLAYER_CONTAINER_ID);
+                    if (castDiagnostic) Log.i("AutoPlay", "show cast controls=" + showControls);
+                    if (showControls) lastProjectionActionAt = SystemClock.elapsedRealtime();
+                }
+                break;
+            case ProjectionAutomationState.SELECT_DEVICE:
+                if (clickExact(root, ProjectionPlayer.DEFAULT_PROJECTOR_NAME)) {
+                    Log.i("AutoPlay", "selected default XGIMI projector");
+                    projectionState.advance();
+                } else if (page.hasId(CAST_BUTTON_ID)
+                        && SystemClock.elapsedRealtime() - lastProjectionActionAt > 3_000
+                        && clickById(root, CAST_BUTTON_ID)) {
+                    lastProjectionActionAt = SystemClock.elapsedRealtime();
+                }
+                break;
+            case ProjectionAutomationState.CAST_CONFIRM:
+                if (isCastingToDefault(page)) {
+                    if (!projectionState.isShortcut()) {
+                        updateOneTapShortcut(root, page);
+                        finishSuccess();
+                        return;
+                    }
+                    if (page.matchesShortcutChannel(projectionState.channel())) {
+                        Log.i("AutoPlay", "shortcut cast confirmed " + projectionState.channel().id());
+                        finishSuccess();
+                        return;
+                    }
+                    if (page.hasAnyShortcutChannelSummary()) {
+                        fallbackShortcutToFull("快捷入口频道与所选频道不一致");
+                        break;
+                    }
+                }
+                if (projectionState.isShortcut()
+                        && SystemClock.elapsedRealtime() >= projectionShortcutFallbackAt) {
+                    fallbackShortcutToFull("快捷入口未确认投屏");
+                }
+                break;
+            default:
+                break;
+        }
+        scheduleProcess(300);
+    }
+
+    private void updateOneTapShortcut(AccessibilityNodeInfo root, PageSnapshot page) {
+        ConfigStore config = new ConfigStore(this);
+        if (page.has("添加一键投屏") && clickExact(root, "添加一键投屏")) {
+            Log.i("AutoPlay", "updated Yangshipin one-tap cast shortcut");
+        }
+        config.saveLastCastTarget(projectionState.channel().id(),
+                ProjectionPlayer.DEFAULT_PROJECTOR_NAME);
+    }
+
+    private void fallbackShortcutToFull(String reason) {
+        Log.i("AutoPlay", reason + "，改用完整投屏流程");
+        new ConfigStore(this).clearLastCastTarget();
+        projectionState = ProjectionAutomationState.cast(projectionState.channel());
+        projectionShortcutFallbackAt = 0;
+        projectionReadyAt = 0;
+        lastProjectionActionAt = 0;
+        try {
+            Intent launch = getPackageManager().getLaunchIntentForPackage(
+                    ProjectionPlayer.YANGSHIPIN_PACKAGE);
+            if (launch == null) {
+                finishError("未安装央视频 APP");
+                return;
+            }
+            launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(launch);
+        } catch (RuntimeException e) {
+            finishError("启动央视频失败：" + e.getClass().getSimpleName());
+        }
+    }
+
+    private void processProjector(AccessibilityNodeInfo root, PageSnapshot page) {
+        if (page.has("使用蓝牙操控功能需开启以下权限") && page.has("去开启")) {
+            finishError("请先在极米 APP 中完成蓝牙操控授权，然后重试");
+            return;
+        }
+        long now = SystemClock.elapsedRealtime();
+        boolean diagnostic = now - lastProjectionLogAt > 2_000;
+        if (diagnostic) {
+            lastProjectionLogAt = now;
+            Log.i("AutoPlay", "XGIMI page: powerLabel=" + page.has("开机")
+                    + ", root=" + root.getClassName() + ", labels=" + page.visibleLabels);
+        }
+        if (projectionState.step() == ProjectionAutomationState.POWER_ON
+                && projectionState.isAlreadyOn(page.has("设备已连接"), page.has("关机"))) {
+            Log.i("AutoPlay", "XGIMI projector is already connected");
+            projectionState.skipPowerCommand();
+            returnToMainActivity();
+            projectionReadyAt = now + 1_000;
+        } else if (projectionState.step() == ProjectionAutomationState.POWER_ON) {
+            boolean clicked = clickExact(root, "开机");
+            if (diagnostic) Log.i("AutoPlay", "XGIMI power click=" + clicked);
+            if (clicked) {
+                Log.i("AutoPlay", "sent XGIMI power command");
+                projectionState.advance();
+                projectionReadyAt = SystemClock.elapsedRealtime() + 1_800;
+            }
+        } else if (projectionState.step() == ProjectionAutomationState.POWER_CONFIRM
+                && SystemClock.elapsedRealtime() >= projectionReadyAt) {
+            returnToMainActivity();
+            projectionState.advance();
+            projectionReadyAt = SystemClock.elapsedRealtime() + 1_000;
+        }
+        scheduleProcess(250);
+    }
+
+    private void returnToMainActivity() {
+        performGlobalAction(GLOBAL_ACTION_RECENTS);
+    }
+
+    private void processPowerReturn(AccessibilityNodeInfo root) {
+        CharSequence packageName = root.getPackageName();
+        long now = SystemClock.elapsedRealtime();
+        if (SELF_PACKAGE.contentEquals(packageName)) {
+            if (now >= projectionReadyAt) {
+                finishSuccess();
+                return;
+            }
+        } else if (RECENTS_PACKAGE.contentEquals(packageName)
+                && now - lastProjectionActionAt > 5_000 && clickRecentsTask(root)) {
+            Log.i("AutoPlay", "selected Auto Play task snapshot");
+            lastProjectionActionAt = now;
+            projectionReadyAt = now + 1_500;
+        }
+        scheduleProcess(250);
+    }
+
+    private boolean clickRecentsTask(AccessibilityNodeInfo node) {
+        if (node.isVisibleToUser() && RECENTS_LABEL_ID.equals(node.getViewIdResourceName())
+                && "自动播放".contentEquals(node.getText() == null ? "" : node.getText())) {
+            AccessibilityNodeInfo task = node.getParent();
+            while (task != null) {
+                AccessibilityNodeInfo snapshot = findNodeById(task, RECENTS_SNAPSHOT_ID);
+                if (snapshot != null && snapshot.isVisibleToUser()) return clickNode(snapshot, false);
+                task = task.getParent();
+            }
+        }
+        for (int i = 0; i < node.getChildCount(); i++) {
+            AccessibilityNodeInfo child = node.getChild(i);
+            if (child != null && clickRecentsTask(child)) return true;
+        }
+        return false;
+    }
+
+    private AccessibilityNodeInfo findNodeById(AccessibilityNodeInfo node, String id) {
+        if (id.equals(node.getViewIdResourceName())) return node;
+        for (int i = 0; i < node.getChildCount(); i++) {
+            AccessibilityNodeInfo child = node.getChild(i);
+            if (child != null) {
+                AccessibilityNodeInfo match = findNodeById(child, id);
+                if (match != null) return match;
+            }
+        }
+        return null;
+    }
+
+    private boolean isCastingToDefault(PageSnapshot page) {
+        return page.has("投屏中") || page.has("投放中");
+    }
+
+    private boolean hasCatalogChannel(PageSnapshot page) {
+        for (TvChannel channel : TvChannelCatalog.all()) {
+            if (page.has(channel.appLabel())) return true;
+        }
+        return false;
+    }
+
+    private boolean clickByIdGesture(AccessibilityNodeInfo node, String id) {
+        if (node.isVisibleToUser() && id.equals(node.getViewIdResourceName())) {
+            if (tapPlayerNode(node)) return true;
+        }
+        for (int i = 0; i < node.getChildCount(); i++) {
+            AccessibilityNodeInfo child = node.getChild(i);
+            if (child != null && clickByIdGesture(child, id)) return true;
+        }
+        return false;
+    }
+
+    private boolean clickById(AccessibilityNodeInfo node, String id) {
+        if (node.isVisibleToUser() && id.equals(node.getViewIdResourceName())
+                && clickNode(node, true)) return true;
+        for (int i = 0; i < node.getChildCount(); i++) {
+            AccessibilityNodeInfo child = node.getChild(i);
+            if (child != null && clickById(child, id)) return true;
+        }
+        return false;
+    }
+
+    private boolean clickChannel(AccessibilityNodeInfo node, TvChannel channel) {
+        return clickChannel(node, channel, new int[]{0});
+    }
+
+    private boolean clickChannel(AccessibilityNodeInfo node, TvChannel channel, int[] seen) {
+        if (node.isVisibleToUser() && CHANNEL_NAME_ID.equals(node.getViewIdResourceName())
+                && channel.appLabel().contentEquals(node.getText() == null ? "" : node.getText())) {
+            if (seen[0]++ == channel.occurrence() && clickNode(node, false)) return true;
+        }
+        for (int i = 0; i < node.getChildCount(); i++) {
+            AccessibilityNodeInfo child = node.getChild(i);
+            if (child != null && clickChannel(child, channel, seen)) return true;
+        }
+        return false;
+    }
+
+    private boolean scrollChannels(AccessibilityNodeInfo node) {
+        if (node.isVisibleToUser() && CHANNEL_LIST_ID.equals(node.getViewIdResourceName())) {
+            return node.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD);
+        }
+        for (int i = 0; i < node.getChildCount(); i++) {
+            AccessibilityNodeInfo child = node.getChild(i);
+            if (child != null && scrollChannels(child)) return true;
+        }
+        return false;
+    }
+
+    private boolean clickNode(AccessibilityNodeInfo node, boolean preferNodeClick) {
+        AccessibilityNodeInfo clickable = node;
+        while (clickable != null && !clickable.isClickable()) clickable = clickable.getParent();
+        if (clickable == null || !clickable.isEnabled()) return false;
+        Rect bounds = new Rect();
+        clickable.getBoundsInScreen(bounds);
+        if (bounds.isEmpty()) return false;
+        if (preferNodeClick && clickable.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+            return true;
+        }
+        return tapNode(clickable);
+    }
+
+    private boolean tapPlayerNode(AccessibilityNodeInfo node) {
+        if (node.isEnabled() && node.isClickable()
+                && node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true;
+        return tapNode(node);
+    }
+
+    private boolean swipeLauncherLeft(AccessibilityNodeInfo node) {
+        Rect bounds = new Rect();
+        node.getBoundsInScreen(bounds);
+        if (bounds.isEmpty()) return false;
+        float y = bounds.centerY();
+        Path path = new Path();
+        path.moveTo(bounds.left + bounds.width() * 0.8f, y);
+        path.lineTo(bounds.left + bounds.width() * 0.2f, y);
+        GestureDescription gesture = new GestureDescription.Builder()
+                .addStroke(new GestureDescription.StrokeDescription(path, 0, 300)).build();
+        return dispatchGesture(gesture, null, null);
+    }
+
+    private boolean tapNode(AccessibilityNodeInfo node) {
+        Rect bounds = new Rect();
+        node.getBoundsInScreen(bounds);
+        if (bounds.isEmpty()) return false;
+        Path path = new Path();
+        path.moveTo(bounds.centerX(), bounds.centerY());
+        GestureDescription gesture = new GestureDescription.Builder()
+                .addStroke(new GestureDescription.StrokeDescription(path, 0, 80)).build();
+        return dispatchGesture(gesture, null, null);
+    }
+
     private boolean clickExact(AccessibilityNodeInfo node, String target) {
-        return clickExact(node, target, true, state.prefersNodeClick(target))
-                || (!state.requiresTextFor(target)
-                        && clickExact(node, target, false, state.prefersNodeClick(target)));
+        boolean preferNodeClick = state != null && state.prefersNodeClick(target);
+        return clickExact(node, target, true, preferNodeClick)
+                || (state == null || !state.requiresTextFor(target))
+                        && clickExact(node, target, false, preferNodeClick);
     }
 
     private boolean clickExact(AccessibilityNodeInfo node, String target, boolean textOnly,
@@ -193,23 +631,7 @@ public final class QQMusicAccessibilityService extends AccessibilityService {
                 ? target.contentEquals(text == null ? "" : text)
                 : target.contentEquals(description == null ? "" : description);
         if (node.isVisibleToUser() && matches) {
-            AccessibilityNodeInfo clickable = node;
-            while (clickable != null && !clickable.isClickable()) clickable = clickable.getParent();
-            if (clickable != null && clickable.isEnabled()) {
-                Rect bounds = new Rect();
-                clickable.getBoundsInScreen(bounds);
-                if (!bounds.isEmpty()) {
-                    if (preferNodeClick
-                            && clickable.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
-                        return true;
-                    }
-                    Path path = new Path();
-                    path.moveTo(bounds.centerX(), bounds.centerY());
-                    GestureDescription gesture = new GestureDescription.Builder()
-                            .addStroke(new GestureDescription.StrokeDescription(path, 0, 80)).build();
-                    return dispatchGesture(gesture, null, null);
-                }
-            }
+            if (clickNode(node, preferNodeClick)) return true;
         }
         for (int i = 0; i < node.getChildCount(); i++) {
             AccessibilityNodeInfo child = node.getChild(i);
@@ -235,13 +657,14 @@ public final class QQMusicAccessibilityService extends AccessibilityService {
     private void clearPending() {
         handler.removeCallbacksAndMessages(null);
         state = null;
+        projectionState = null;
         callback = null;
         verifying = false;
     }
 
     private void cancelInternal() { clearPending(); }
 
-    @Override public void onInterrupt() { finishError("QQ 音乐播放控制已中断"); }
+    @Override public void onInterrupt() { finishError("自动播放控制已中断"); }
 
     @Override public void onDestroy() {
         cancelInternal();
@@ -251,6 +674,7 @@ public final class QQMusicAccessibilityService extends AccessibilityService {
 
     private static final class PageSnapshot {
         private final Set<String> visibleLabels = new HashSet<>();
+        private final Set<String> visibleIds = new HashSet<>();
 
         PageSnapshot(AccessibilityNodeInfo node) { collect(node); }
 
@@ -260,6 +684,7 @@ public final class QQMusicAccessibilityService extends AccessibilityService {
                 CharSequence description = node.getContentDescription();
                 if (text != null) visibleLabels.add(text.toString());
                 if (description != null) visibleLabels.add(description.toString());
+                if (node.getViewIdResourceName() != null) visibleIds.add(node.getViewIdResourceName());
             }
             for (int i = 0; i < node.getChildCount(); i++) {
                 AccessibilityNodeInfo child = node.getChild(i);
@@ -268,5 +693,12 @@ public final class QQMusicAccessibilityService extends AccessibilityService {
         }
 
         boolean has(String label) { return visibleLabels.contains(label); }
+        boolean hasId(String id) { return visibleIds.contains(id); }
+        boolean matchesShortcutChannel(TvChannel channel) {
+            return ProjectionShortcut.matchesAnySummary(visibleLabels, channel);
+        }
+        boolean hasAnyShortcutChannelSummary() {
+            return ProjectionShortcut.hasAnyChannelSummary(visibleLabels);
+        }
     }
 }

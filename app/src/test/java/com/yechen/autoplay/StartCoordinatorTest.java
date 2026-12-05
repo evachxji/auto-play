@@ -92,4 +92,17 @@ public class StartCoordinatorTest {
         coordinator.start("EE:FF", PlaybackSource.FAVORITES);
         assertEquals("EE:FF", bluetooth.address);
     }
+
+    @Test public void cancelStopsAutomationAndRejectsLateCallbacks() {
+        create().start("AA:BB", PlaybackSource.DAILY_30);
+        StartCoordinator.ResultCallback cancelled = bluetooth.pending;
+        coordinator.cancel();
+        assertEquals("finished", events.values.get(events.values.size() - 1));
+        coordinator.start("CC:DD", PlaybackSource.RADIO);
+        cancelled.onSuccess();
+        assertEquals(0, music.calls);
+        bluetooth.pending.onSuccess();
+        assertEquals(1, music.calls);
+        assertEquals(PlaybackSource.RADIO, music.source);
+    }
 }

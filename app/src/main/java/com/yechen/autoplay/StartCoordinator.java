@@ -25,6 +25,7 @@ public final class StartCoordinator {
     private final MusicGateway music;
     private final Callback callback;
     private boolean running;
+    private int generation;
 
     public StartCoordinator(BluetoothGateway bluetooth, MusicGateway music, Callback callback) {
         this.bluetooth = bluetooth;
@@ -35,23 +36,36 @@ public final class StartCoordinator {
     public void start(String address, PlaybackSource source) {
         if (running) return;
         running = true;
+        final int request = ++generation;
         callback.onStatus("正在连接蓝牙音箱…");
         bluetooth.connect(address, new ResultCallback() {
             @Override public void onSuccess() {
+                if (!isRunning(request)) return;
                 callback.onStatus("蓝牙已连接，正在启动 QQ 音乐…");
                 music.play(source, new ResultCallback() {
                     @Override public void onSuccess() {
-                        finish("已开始播放：" + source.label(), null);
+                        finish(request, "已开始播放：" + source.label(), null);
                     }
-                    @Override public void onError(String message) { finish(null, message); }
+                    @Override public void onError(String message) { finish(request, null, message); }
                 });
             }
-            @Override public void onError(String message) { finish(null, message); }
+            @Override public void onError(String message) { finish(request, null, message); }
         });
     }
 
-    private void finish(String success, String error) {
+    public void cancel() {
         if (!running) return;
+        running = false;
+        generation++;
+        callback.onFinished();
+    }
+
+    private boolean isRunning(int request) {
+        return running && request == generation;
+    }
+
+    private void finish(int request, String success, String error) {
+        if (!isRunning(request)) return;
         running = false;
         if (error == null) callback.onSuccess(success); else callback.onError(error);
         callback.onFinished();

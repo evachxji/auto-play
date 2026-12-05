@@ -1,9 +1,9 @@
 <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
     android:accessibilityEventTypes="typeWindowStateChanged|typeWindowContentChanged"
     android:accessibilityFeedbackType="feedbackGeneric"
-    android:accessibilityFlags="flagReportViewIds"
+    android:accessibilityFlags="flagReportViewIds|flagIncludeNotImportantViews"
     android:canRetrieveWindowContent="true"
     android:canPerformGestures="true"
     android:description="@string/qqmusic_accessibility_description"
     android:notificationTimeout="100"
-    android:packageNames="com.tencent.qqmusic,com.android.settings" />
+    android:packageNames="com.tencent.qqmusic,com.android.settings,com.xgimi.zhushou,com.cctv.yangshipin.app.androidp,com.bbk.launcher2" />

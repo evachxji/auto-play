@@ -115,7 +115,7 @@ adb shell pm grant com.yechen.autoplay android.permission.WRITE_SECURE_SETTINGS
 
 ## 快捷设置磁贴
 
-3 个磁贴继承 `AutoPlayTileService`，分别选择收藏、每日 30 首和随机来源。磁贴只保存来源并发送 `AutoStartRequest.ACTION`；真正的权限、蓝牙和播放流程仍由 `MainActivity` 统一处理。
+音箱与投影各提供一个用户自定义磁贴。音箱磁贴保存名称、设备地址和播放来源；投影磁贴保存名称和频道。磁贴只发送自动启动请求，真正的权限、蓝牙、播放与投屏流程仍由 `MainActivity` 统一处理。不再提供固定的 AP-收藏、AP-30首、AP-随机磁贴。
 
 不要复制一套启动逻辑到 `TileService`。Activity 重建时不能重复自动播放，相关行为由 `AutoStartRequestTest` 覆盖。
 
@@ -131,3 +131,39 @@ adb shell pm grant com.yechen.autoplay android.permission.WRITE_SECURE_SETTINGS
 6. 公开推送前扫描当前文件和全部 Git 历史中的凭据、密钥和个人敏感信息。
 
 真机记录写入 `docs/verification/`，本地截图和转储放在已忽略的 `verification/`。
+
+## 当前任务进度（2026-12-05 中断快照）
+
+任务来源：「新增电视投影自动化标签页」。当前改动均未提交、未推送，最终验收尚未完成；后续只用真机 `10AF593AJ8002LC`，不要再用模拟器。
+
+### 已实现
+
+- 主页新增「音箱 / 电视/投影」两个标签页；原音箱流程保留在第一个标签页。
+- 音箱设备、播放来源、投影设备、应用程序和直播频道均改为主题色弹窗列表选择。
+- 投影页当前固定「极米投影仪 + 央视频」，频道目录共 30 项：27 个 CCTV/CGTN 免费频道及 3 个明确标注「限免」的剧场频道；重复节点文字用 occurrence 区分。
+- `ProjectionStartCoordinator` 串行执行：极米开机/已开机检查 → 断开当前蓝牙音频 → 央视频选择频道 → TV 投屏 → 默认「我的Z7X 高亮版」。
+- 央视频自动化使用真实节点：`电视`、`CCTV`、频道列表、直播容器、右上角 `icon_dlna_entry`，成功状态匹配「投屏中」或「投放中」。
+- 极米使用 `CLEAR_TASK` 避免残留子页面；央视频不用 `CLEAR_TASK`，避免重建直播任务并进入画中画。
+- 新增投影快捷设置磁贴及保存方案；磁贴只发送自动启动请求，启动仍由 `MainActivity` 统一处理。
+
+### 已取得的真机证据
+
+- 用户曾明确确认投影仪投屏成功；本地截图也出现 CCTV-6 和「投屏中/投放中」。这些只能证明当时流程成功，不能代替当前最终源码回归。
+- `dumpsys audio` 在 11:27 记录原 A2DP 设备由连接变为 `null`，确认投屏流程断开已连接音箱。
+- 一次带节点诊断的流程在 `dlna_state_text_view` 读到「投放中」后自动停止，证明成功判定路径可以工作。
+- 本地截图和转储在已忽略的 `verification/real-2026-12-05/`。
+
+### 当前源码与测试状态
+
+- 在加入手势修复前，`gradle clean testDebugUnitTest assembleRelease` 已通过：56 个测试，0 失败、0 错误；当时 release SHA256 为 `07FEFC7E14D3C4A8E95FA8BE39A763D7C0D8D9069ED69D604EDBA6C14A95D8E7`。
+- 随后新增 `ProjectionGestureContractTest`，已先观察到红灯，再让定向测试转绿；当前源码尚未重新执行全量测试和 release 构建，上述 release 产物已过期。
+- 当前 `QQMusicAccessibilityService` 的直播容器处理为 `tapPlayerNode`：优先节点自身 `ACTION_CLICK`，不可点击时按实时边界手势兜底；这个最新改动尚未取得有效真机通过证据。
+- 当前仍保留临时日志 `player tap bounds=...`，完成调试后必须删除。
+- release 覆盖安装被 `INSTALL_FAILED_UPDATE_INCOMPATIBLE` 拒绝，因为手机保留 debug 签名版本；不要为安装 release 擅自卸载并清除配置。最终真机回归继续使用同签名 debug 包。
+
+### 当前阻塞与下一步
+
+1. 最近一次覆盖安装后，系统无障碍列表仍包含本应用和 GKD，`dumpsys accessibility` 也显示本应用 Bound，但未再观察到 `accessibility service connected` 日志；最后一次流程没有有效日志，不能判定通过。重绑本应用组件时已完整恢复 GKD 条目，未修改 GKD 规则。
+2. 先恢复并确认本应用服务真实可用，再单独验证直播容器 `ACTION_CLICK`/手势能稳定显示 TV 控制层；随后核对选择默认投影和「投屏中/投放中」，不能只凭打开央视频判定成功。
+3. 若继续修改，保持只操作可见节点、坐标来自当前节点边界，不扩大自动点击范围，也不改 QQ/GKD 既有逻辑。
+4. 删除临时诊断日志，运行 `gradle clean testDebugUnitTest assembleRelease`，安装最新 debug 包做一次完整真机回归，再把最终结果写入 `docs/verification/`。

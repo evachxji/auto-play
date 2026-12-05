@@ -3,15 +3,19 @@
     <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" android:usesPermissionFlags="neverForLocation" />
     <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" />
-    <queries><package android:name="com.tencent.qqmusic" /></queries>
+    <queries>
+        <package android:name="com.tencent.qqmusic" />
+        <package android:name="com.xgimi.zhushou" />
+        <package android:name="com.cctv.yangshipin.app.androidp" />
+    </queries>
     <application
         android:allowBackup="true"
         android:icon="@mipmap/ic_launcher"
         android:label="自动播放"
         android:theme="@style/Theme.AutoPlay">
         <service
-            android:name=".FavoritesTileService"
-            android:label="@string/tile_favorites"
+            android:name=".SpeakerTileService"
+            android:label="@string/tile_speaker"
             android:icon="@drawable/ic_control"
             android:exported="true"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
@@ -20,19 +24,9 @@
             </intent-filter>
         </service>
         <service
-            android:name=".Daily30TileService"
-            android:label="@string/tile_daily30"
-            android:icon="@drawable/ic_control"
-            android:exported="true"
-            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
-            <intent-filter>
-                <action android:name="android.service.quicksettings.action.QS_TILE" />
-            </intent-filter>
-        </service>
-        <service
-            android:name=".RadioTileService"
-            android:label="@string/tile_radio"
-            android:icon="@drawable/ic_control"
+            android:name=".ProjectionTileService"
+            android:label="@string/tile_projection"
+            android:icon="@drawable/ic_projection_tile"
             android:exported="true"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter>
@@ -41,7 +35,7 @@
         </service>
         <service
             android:name=".QQMusicAccessibilityService"
-            android:label="QQ 音乐播放控制"
+            android:label="自动播放控制"
             android:exported="true"
             android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
             <intent-filter><action android:name="android.accessibilityservice.AccessibilityService" /></intent-filter>

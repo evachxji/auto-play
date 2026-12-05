@@ -7,6 +7,7 @@ import android.bluetooth.BluetoothManager;
 import android.bluetooth.BluetoothProfile;
 import android.content.Context;
 import android.content.pm.PackageManager;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
@@ -14,7 +15,8 @@ import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.List;
 
-public final class BluetoothConnector implements StartCoordinator.BluetoothGateway {
+public final class BluetoothConnector implements StartCoordinator.BluetoothGateway,
+        ProjectionStartCoordinator.AudioGateway {
     private static final long TIMEOUT_MS = 20_000;
     private final Context context;
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -22,6 +24,11 @@ public final class BluetoothConnector implements StartCoordinator.BluetoothGatew
     private BluetoothProfile a2dp;
     private BluetoothDevice device;
     private StartCoordinator.ResultCallback callback;
+    private StartCoordinator.ResultCallback disconnectCallback;
+    private BluetoothProfile disconnectProxy;
+    private int disconnectProfile;
+    private int disconnectProfileIndex;
+    private boolean disconnecting;
     private long startedAt;
     private boolean done = true;
 
@@ -45,6 +52,108 @@ public final class BluetoothConnector implements StartCoordinator.BluetoothGatew
         return new ArrayList<>(adapter.getBondedDevices());
     }
 
+    @Override public void disconnectConnected(StartCoordinator.ResultCallback callback) {
+        close();
+        if (!hasPermission()) {
+            callback.onError("缺少附近设备权限，无法断开蓝牙音频设备");
+            return;
+        }
+        if (adapter == null) {
+            callback.onError("本机不支持蓝牙");
+            return;
+        }
+        disconnecting = true;
+        disconnectCallback = callback;
+        disconnectProfileIndex = 0;
+        requestNextAudioProfile();
+    }
+
+    static int[] audioProfileIds() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            return new int[]{BluetoothProfile.A2DP, BluetoothProfile.HEADSET,
+                    BluetoothProfile.HEARING_AID, BluetoothProfile.LE_AUDIO};
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            return new int[]{BluetoothProfile.A2DP, BluetoothProfile.HEADSET,
+                    BluetoothProfile.HEARING_AID};
+        }
+        return new int[]{BluetoothProfile.A2DP, BluetoothProfile.HEADSET};
+    }
+
+    private void requestNextAudioProfile() {
+        if (!disconnecting) return;
+        int[] profiles = audioProfileIds();
+        if (disconnectProfileIndex >= profiles.length) {
+            finishAudioDisconnect(null);
+            return;
+        }
+        final int profile = profiles[disconnectProfileIndex++];
+        disconnectProfile = profile;
+        try {
+            boolean accepted = adapter.getProfileProxy(context, new BluetoothProfile.ServiceListener() {
+                @Override public void onServiceConnected(int connectedProfile, BluetoothProfile proxy) {
+                    if (!disconnecting || connectedProfile != disconnectProfile) {
+                        adapter.closeProfileProxy(connectedProfile, proxy);
+                        return;
+                    }
+                    disconnectAudioDevices(connectedProfile, proxy);
+                }
+
+                @Override public void onServiceDisconnected(int disconnectedProfile) {
+                    if (disconnecting && disconnectedProfile == disconnectProfile) {
+                        closeAudioProxy();
+                        requestNextAudioProfile();
+                    }
+                }
+            }, profile);
+            if (!accepted) requestNextAudioProfile();
+        } catch (SecurityException e) {
+            finishAudioDisconnect("缺少附近设备权限，无法断开蓝牙音频设备");
+        } catch (RuntimeException e) {
+            finishAudioDisconnect("断开蓝牙音频失败：" + e.getClass().getSimpleName());
+        }
+    }
+
+    private void disconnectAudioDevices(int profile, BluetoothProfile proxy) {
+        disconnectProxy = proxy;
+        try {
+            for (BluetoothDevice connected : proxy.getConnectedDevices()) {
+                Method disconnect = proxy.getClass().getMethod("disconnect", BluetoothDevice.class);
+                Object accepted = disconnect.invoke(proxy, connected);
+                if (accepted instanceof Boolean && !((Boolean) accepted)) {
+                    finishAudioDisconnect("系统拒绝了蓝牙音频设备断开请求");
+                    return;
+                }
+            }
+            closeAudioProxy();
+            requestNextAudioProfile();
+        } catch (SecurityException e) {
+            finishAudioDisconnect("缺少附近设备权限，无法断开蓝牙音频设备");
+        } catch (Exception e) {
+            finishAudioDisconnect("当前系统不允许自动断开蓝牙音频设备");
+        }
+    }
+
+    private void finishAudioDisconnect(String error) {
+        if (!disconnecting) return;
+        StartCoordinator.ResultCallback result = disconnectCallback;
+        cancelAudioDisconnect();
+        if (error == null) result.onSuccess(); else result.onError(error);
+    }
+
+    private void closeAudioProxy() {
+        if (adapter != null && disconnectProxy != null) {
+            adapter.closeProfileProxy(disconnectProfile, disconnectProxy);
+        }
+        disconnectProxy = null;
+    }
+
+    private void cancelAudioDisconnect() {
+        disconnecting = false;
+        closeAudioProxy();
+        disconnectCallback = null;
+    }
+
     @Override public void connect(String address, StartCoordinator.ResultCallback callback) {
         close();
         this.callback = callback;
@@ -62,6 +171,7 @@ public final class BluetoothConnector implements StartCoordinator.BluetoothGatew
                     if (done) { adapter.closeProfileProxy(BluetoothProfile.A2DP, proxy); return; }
                     a2dp = proxy;
                     if (isConnected()) { finishSuccess(); return; }
+                    if (isConnecting()) { pollConnection(); return; }
                     requestConnect();
                 }
                 @Override public void onServiceDisconnected(int profile) {
@@ -81,12 +191,17 @@ public final class BluetoothConnector implements StartCoordinator.BluetoothGatew
         return accepted ? null : "无法连接系统蓝牙音频服务";
     }
 
+    static boolean isConnectionInProgress(int connectionState) {
+        return connectionState == BluetoothProfile.STATE_CONNECTING;
+    }
+
     private void requestConnect() {
         try {
             Method connect = a2dp.getClass().getMethod("connect", BluetoothDevice.class);
             Object accepted = connect.invoke(a2dp, device);
             if (accepted instanceof Boolean && !((Boolean) accepted)) {
-                finishError("系统拒绝了音箱连接请求");
+                if (isConnecting()) pollConnection();
+                else finishError("系统拒绝了音箱连接请求");
                 return;
             }
             pollConnection();
@@ -109,6 +224,15 @@ public final class BluetoothConnector implements StartCoordinator.BluetoothGatew
         try {
             return a2dp != null && device != null
                     && a2dp.getConnectionState(device) == BluetoothProfile.STATE_CONNECTED;
+        } catch (SecurityException e) {
+            return false;
+        }
+    }
+
+    private boolean isConnecting() {
+        try {
+            return a2dp != null && device != null
+                    && isConnectionInProgress(a2dp.getConnectionState(device));
         } catch (SecurityException e) {
             return false;
         }
@@ -137,5 +261,8 @@ public final class BluetoothConnector implements StartCoordinator.BluetoothGatew
         callback = null;
     }
 
-    public void close() { cleanup(); }
+    public void close() {
+        cleanup();
+        cancelAudioDisconnect();
+    }
 }
