@@ -15,9 +15,13 @@ public class ConfigStore {
     private static final String SPEAKER_TILE_SOURCE = "speaker_tile_source";
     private static final String DEVICES = "device_snapshot";
     private static final String TV_CHANNEL = "tv_channel";
+    private static final String TV_APPLICATION = "tv_application";
     private static final String TV_TILE_NAME = "tv_tile_name";
     private static final String TV_TILE_CHANNEL = "tv_tile_channel";
     private static final String LAST_CAST_TARGET = "last_cast_target";
+    private static final String WEBTV_HOST = "webtv_host";
+    private static final String WEBTV_PORT = "webtv_port";
+    private static final String WEBTV_TOKEN = "webtv_token";
     private final SharedPreferences preferences;
 
     public ConfigStore(Context context) {
@@ -67,6 +71,14 @@ public class ConfigStore {
         preferences.edit().putString(TV_CHANNEL, id).apply();
     }
 
+    public ProjectionApplication getTvApplication() {
+        return ProjectionApplication.fromId(preferences.getString(TV_APPLICATION, ""));
+    }
+
+    public void saveTvApplication(ProjectionApplication application) {
+        preferences.edit().putString(TV_APPLICATION, application.id()).apply();
+    }
+
     public String getLastCastTarget() {
         return preferences.getString(LAST_CAST_TARGET, "");
     }
@@ -78,6 +90,19 @@ public class ConfigStore {
 
     public void clearLastCastTarget() {
         preferences.edit().remove(LAST_CAST_TARGET).apply();
+    }
+
+    public String getWebTvLiveHost() {
+        return preferences.getString(WEBTV_HOST, "");
+    }
+
+    public int getWebTvLivePort() { return preferences.getInt(WEBTV_PORT, 43827); }
+
+    public String getWebTvLiveToken() { return preferences.getString(WEBTV_TOKEN, ""); }
+
+    public void saveWebTvLive(String host, int port, String token) {
+        preferences.edit().putString(WEBTV_HOST, host.trim()).putInt(WEBTV_PORT, port)
+                .putString(WEBTV_TOKEN, token.trim()).apply();
     }
 
     public ProjectionTilePreset getTvTilePreset() {

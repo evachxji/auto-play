@@ -15,4 +15,11 @@ public class BluetoothConnectorTest {
         assertFalse(BluetoothConnector.isConnectionInProgress(BluetoothProfile.STATE_DISCONNECTED));
         assertFalse(BluetoothConnector.isConnectionInProgress(BluetoothProfile.STATE_CONNECTED));
     }
+
+    @Test public void onlyActiveAudioProfilesNeedAProxy() {
+        assertFalse(BluetoothConnector.shouldRequestAudioProfile(BluetoothProfile.STATE_DISCONNECTED));
+        assertTrue(BluetoothConnector.shouldRequestAudioProfile(BluetoothProfile.STATE_CONNECTING));
+        assertTrue(BluetoothConnector.shouldRequestAudioProfile(BluetoothProfile.STATE_CONNECTED));
+        assertTrue(BluetoothConnector.shouldRequestAudioProfile(BluetoothProfile.STATE_DISCONNECTING));
+    }
 }

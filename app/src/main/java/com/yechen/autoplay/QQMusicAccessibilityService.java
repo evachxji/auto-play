@@ -28,10 +28,6 @@ public final class QQMusicAccessibilityService extends AccessibilityService {
             "com.cctv.yangshipin.app.androidp:id/tv_channel_name";
     private static final String CHANNEL_LIST_ID =
             "com.cctv.yangshipin.app.androidp:id/data_channel";
-    private static final String RECENTS_PACKAGE = "com.bbk.launcher2";
-    private static final String SELF_PACKAGE = "com.yechen.autoplay";
-    private static final String RECENTS_LABEL_ID = "com.vivo.recents:id/label";
-    private static final String RECENTS_SNAPSHOT_ID = "com.vivo.recents:id/snapshot";
     private static QQMusicAccessibilityService instance;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable processRunnable = new Runnable() {
@@ -87,7 +83,8 @@ public final class QQMusicAccessibilityService extends AccessibilityService {
         instance.startProjectionInternal(ProjectionAutomationState.cast(channel), callback);
     }
 
-    public static void startCastShortcut(TvChannel channel, StartCoordinator.ResultCallback callback) {
+    public static void startCastShortcut(TvChannel channel,
+            StartCoordinator.ResultCallback callback) {
         if (instance == null) {
             callback.onError("央视频投屏控制尚未就绪，请稍后重试");
             return;
@@ -109,9 +106,10 @@ public final class QQMusicAccessibilityService extends AccessibilityService {
         Log.i("AutoPlay", projector ? "start XGIMI power on"
                 : projection.isShortcut() ? "start Yangshipin shortcut cast " + projection.channel().id()
                 : "start Yangshipin cast " + projection.channel().id());
-        handler.postDelayed(() -> finishError(projector
-                ? "等待极米开机超时，请检查蓝牙权限和投影仪状态"
-                : "等待央视频投屏超时，请确认频道可播放且极米与手机在同一 Wi-Fi"), projection.timeoutMs());
+        handler.postDelayed(() -> finishError(
+                projector ? "等待极米开机超时，请检查蓝牙权限和投影仪状态"
+                        : "等待央视频投屏超时，请确认频道可播放且极米与手机在同一 Wi-Fi"),
+                projection.timeoutMs());
         scheduleProcess(0);
     }
 
@@ -144,11 +142,7 @@ public final class QQMusicAccessibilityService extends AccessibilityService {
                 && "com.tencent.qqmusic".contentEquals(event.getPackageName())) {
             scheduleProcess(0);
         } else if (projectionState != null && event.getPackageName() != null
-                && (projectionState.expectedPackage().contentEquals(event.getPackageName())
-                || (projectionState.step() == ProjectionAutomationState.POWER_RETURN
-                && RECENTS_PACKAGE.contentEquals(event.getPackageName()))
-                || (projectionState.isShortcut()
-                && RECENTS_PACKAGE.contentEquals(event.getPackageName())))) {
+                && projectionState.expectedPackage().contentEquals(event.getPackageName())) {
             scheduleProcess(0);
         }
     }
@@ -288,10 +282,6 @@ public final class QQMusicAccessibilityService extends AccessibilityService {
             scheduleProcess(300);
             return;
         }
-        if (projectionState.step() == ProjectionAutomationState.POWER_RETURN) {
-            processPowerReturn(root);
-            return;
-        }
         if (!projectionState.expectedPackage().contentEquals(root.getPackageName())) {
             scheduleProcess(250);
             return;
@@ -399,6 +389,60 @@ public final class QQMusicAccessibilityService extends AccessibilityService {
         scheduleProcess(300);
     }
 
+    private void processProjector(AccessibilityNodeInfo root, PageSnapshot page) {
+        if (page.has("使用蓝牙操控功能需开启以下权限") && page.has("去开启")) {
+            finishError("请先在极米 APP 中完成蓝牙操控授权，然后重试");
+            return;
+        }
+        long now = SystemClock.elapsedRealtime();
+        boolean diagnostic = now - lastProjectionLogAt > 2_000;
+        if (diagnostic) {
+            lastProjectionLogAt = now;
+            Log.i("AutoPlay", "XGIMI page: powerLabel=" + page.has("开机")
+                    + ", root=" + root.getClassName() + ", labels=" + page.visibleLabels);
+        }
+        if (projectionState.step() == ProjectionAutomationState.POWER_ON
+                && now - lastProjectionActionAt > 2_000
+                && ProjectionAutomationState.shouldLeaveProjectorManagement(
+                        page.has("设备管理"), page.has("我绑定的设备"), page.has("关机"))) {
+            Log.i("AutoPlay", "leaving known XGIMI device management page");
+            lastProjectionActionAt = now;
+            performGlobalAction(GLOBAL_ACTION_BACK);
+            scheduleProcess(500);
+            return;
+        }
+        if (projectionState.step() == ProjectionAutomationState.POWER_ON
+                && now - lastProjectionActionAt > 2_000
+                && ProjectionAutomationState.shouldOpenProjectorCard(
+                        page.has(ProjectionPlayer.DEFAULT_PROJECTOR_NAME),
+                        page.has("开机") || page.has("关机"))
+                && clickExact(root, ProjectionPlayer.DEFAULT_PROJECTOR_NAME, true, true)) {
+            Log.i("AutoPlay", "opened saved XGIMI projector card");
+            lastProjectionActionAt = now;
+            scheduleProcess(500);
+            return;
+        }
+        if (projectionState.step() == ProjectionAutomationState.POWER_ON
+                && projectionState.isAlreadyOn(page.has("设备已连接"), page.has("关机"))) {
+            Log.i("AutoPlay", "XGIMI projector is already connected");
+            finishSuccess();
+            return;
+        } else if (projectionState.step() == ProjectionAutomationState.POWER_ON) {
+            boolean clicked = clickExact(root, "开机", true, true);
+            if (diagnostic) Log.i("AutoPlay", "XGIMI power click=" + clicked);
+            if (clicked) {
+                Log.i("AutoPlay", "sent XGIMI power command");
+                projectionState.advance();
+                projectionReadyAt = SystemClock.elapsedRealtime() + 1_800;
+            }
+        } else if (projectionState.step() == ProjectionAutomationState.POWER_CONFIRM
+                && SystemClock.elapsedRealtime() >= projectionReadyAt) {
+            finishSuccess();
+            return;
+        }
+        scheduleProcess(250);
+    }
+
     private void updateOneTapShortcut(AccessibilityNodeInfo root, PageSnapshot page) {
         ConfigStore config = new ConfigStore(this);
         if (page.has("添加一键投屏") && clickExact(root, "添加一键投屏")) {
@@ -427,91 +471,6 @@ public final class QQMusicAccessibilityService extends AccessibilityService {
         } catch (RuntimeException e) {
             finishError("启动央视频失败：" + e.getClass().getSimpleName());
         }
-    }
-
-    private void processProjector(AccessibilityNodeInfo root, PageSnapshot page) {
-        if (page.has("使用蓝牙操控功能需开启以下权限") && page.has("去开启")) {
-            finishError("请先在极米 APP 中完成蓝牙操控授权，然后重试");
-            return;
-        }
-        long now = SystemClock.elapsedRealtime();
-        boolean diagnostic = now - lastProjectionLogAt > 2_000;
-        if (diagnostic) {
-            lastProjectionLogAt = now;
-            Log.i("AutoPlay", "XGIMI page: powerLabel=" + page.has("开机")
-                    + ", root=" + root.getClassName() + ", labels=" + page.visibleLabels);
-        }
-        if (projectionState.step() == ProjectionAutomationState.POWER_ON
-                && projectionState.isAlreadyOn(page.has("设备已连接"), page.has("关机"))) {
-            Log.i("AutoPlay", "XGIMI projector is already connected");
-            projectionState.skipPowerCommand();
-            returnToMainActivity();
-            projectionReadyAt = now + 1_000;
-        } else if (projectionState.step() == ProjectionAutomationState.POWER_ON) {
-            boolean clicked = clickExact(root, "开机");
-            if (diagnostic) Log.i("AutoPlay", "XGIMI power click=" + clicked);
-            if (clicked) {
-                Log.i("AutoPlay", "sent XGIMI power command");
-                projectionState.advance();
-                projectionReadyAt = SystemClock.elapsedRealtime() + 1_800;
-            }
-        } else if (projectionState.step() == ProjectionAutomationState.POWER_CONFIRM
-                && SystemClock.elapsedRealtime() >= projectionReadyAt) {
-            returnToMainActivity();
-            projectionState.advance();
-            projectionReadyAt = SystemClock.elapsedRealtime() + 1_000;
-        }
-        scheduleProcess(250);
-    }
-
-    private void returnToMainActivity() {
-        performGlobalAction(GLOBAL_ACTION_RECENTS);
-    }
-
-    private void processPowerReturn(AccessibilityNodeInfo root) {
-        CharSequence packageName = root.getPackageName();
-        long now = SystemClock.elapsedRealtime();
-        if (SELF_PACKAGE.contentEquals(packageName)) {
-            if (now >= projectionReadyAt) {
-                finishSuccess();
-                return;
-            }
-        } else if (RECENTS_PACKAGE.contentEquals(packageName)
-                && now - lastProjectionActionAt > 5_000 && clickRecentsTask(root)) {
-            Log.i("AutoPlay", "selected Auto Play task snapshot");
-            lastProjectionActionAt = now;
-            projectionReadyAt = now + 1_500;
-        }
-        scheduleProcess(250);
-    }
-
-    private boolean clickRecentsTask(AccessibilityNodeInfo node) {
-        if (node.isVisibleToUser() && RECENTS_LABEL_ID.equals(node.getViewIdResourceName())
-                && "自动播放".contentEquals(node.getText() == null ? "" : node.getText())) {
-            AccessibilityNodeInfo task = node.getParent();
-            while (task != null) {
-                AccessibilityNodeInfo snapshot = findNodeById(task, RECENTS_SNAPSHOT_ID);
-                if (snapshot != null && snapshot.isVisibleToUser()) return clickNode(snapshot, false);
-                task = task.getParent();
-            }
-        }
-        for (int i = 0; i < node.getChildCount(); i++) {
-            AccessibilityNodeInfo child = node.getChild(i);
-            if (child != null && clickRecentsTask(child)) return true;
-        }
-        return false;
-    }
-
-    private AccessibilityNodeInfo findNodeById(AccessibilityNodeInfo node, String id) {
-        if (id.equals(node.getViewIdResourceName())) return node;
-        for (int i = 0; i < node.getChildCount(); i++) {
-            AccessibilityNodeInfo child = node.getChild(i);
-            if (child != null) {
-                AccessibilityNodeInfo match = findNodeById(child, id);
-                if (match != null) return match;
-            }
-        }
-        return null;
     }
 
     private boolean isCastingToDefault(PageSnapshot page) {
@@ -573,19 +532,6 @@ public final class QQMusicAccessibilityService extends AccessibilityService {
         return false;
     }
 
-    private boolean clickNode(AccessibilityNodeInfo node, boolean preferNodeClick) {
-        AccessibilityNodeInfo clickable = node;
-        while (clickable != null && !clickable.isClickable()) clickable = clickable.getParent();
-        if (clickable == null || !clickable.isEnabled()) return false;
-        Rect bounds = new Rect();
-        clickable.getBoundsInScreen(bounds);
-        if (bounds.isEmpty()) return false;
-        if (preferNodeClick && clickable.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
-            return true;
-        }
-        return tapNode(clickable);
-    }
-
     private boolean tapPlayerNode(AccessibilityNodeInfo node) {
         if (node.isEnabled() && node.isClickable()
                 && node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true;
@@ -603,6 +549,19 @@ public final class QQMusicAccessibilityService extends AccessibilityService {
         GestureDescription gesture = new GestureDescription.Builder()
                 .addStroke(new GestureDescription.StrokeDescription(path, 0, 300)).build();
         return dispatchGesture(gesture, null, null);
+    }
+
+    private boolean clickNode(AccessibilityNodeInfo node, boolean preferNodeClick) {
+        AccessibilityNodeInfo clickable = node;
+        while (clickable != null && !clickable.isClickable()) clickable = clickable.getParent();
+        if (clickable == null || !clickable.isEnabled()) return false;
+        Rect bounds = new Rect();
+        clickable.getBoundsInScreen(bounds);
+        if (bounds.isEmpty()) return false;
+        if (preferNodeClick && clickable.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+            return true;
+        }
+        return tapNode(clickable);
     }
 
     private boolean tapNode(AccessibilityNodeInfo node) {

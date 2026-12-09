@@ -28,7 +28,8 @@ public class ProjectionStartCoordinatorTest {
         TvChannel channel;
         StartCoordinator.ResultCallback pending;
         int calls;
-        @Override public void cast(TvChannel channel, StartCoordinator.ResultCallback callback) {
+        @Override public String label() { return "WebTvLive"; }
+        @Override public void play(TvChannel channel, StartCoordinator.ResultCallback callback) {
             this.channel = channel;
             pending = callback;
             calls++;
@@ -58,7 +59,7 @@ public class ProjectionStartCoordinatorTest {
         return coordinator;
     }
 
-    @Test public void powersOnThenDisconnectsAudioBeforeCastingSelectedChannel() {
+    @Test public void powersOnThenDisconnectsAudioBeforePlayingSelectedChannel() {
         TvChannel channel = new TvChannel("cctv1", "CCTV-1 综合");
         create().start(channel);
         assertEquals(1, projector.calls);
@@ -69,7 +70,7 @@ public class ProjectionStartCoordinatorTest {
         audio.pending.onSuccess();
         assertSame(channel, liveTv.channel);
         liveTv.pending.onSuccess();
-        assertTrue(events.values.contains("success:已发起投屏：CCTV-1 综合"));
+        assertTrue(events.values.contains("success:正在播放：CCTV-1 综合"));
         assertEquals("finished", events.values.get(events.values.size() - 1));
     }
 
@@ -82,12 +83,12 @@ public class ProjectionStartCoordinatorTest {
         assertEquals("finished", events.values.get(events.values.size() - 1));
     }
 
-    @Test public void reportsCastFailure() {
+    @Test public void reportsPlaybackFailure() {
         create().start(new TvChannel("cctv5", "CCTV-5 体育"));
         projector.pending.onSuccess();
         audio.pending.onSuccess();
-        liveTv.pending.onError("央视频未找到可用投屏设备");
-        assertTrue(events.values.contains("error:央视频未找到可用投屏设备"));
+        liveTv.pending.onError("WebTvLive 播放失败");
+        assertTrue(events.values.contains("error:WebTvLive 播放失败"));
         assertEquals("finished", events.values.get(events.values.size() - 1));
     }
 

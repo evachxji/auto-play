@@ -11,4 +11,10 @@ public final class ConfigValidator {
         if (name != null && !name.trim().isEmpty()) return name;
         return address == null || address.trim().isEmpty() ? "未配置" : address;
     }
+
+    public static String validateWebTvLiveToken(String token) {
+        return token != null && token.trim().matches("\\d{6}")
+                ? null
+                : "配对码必须是 6 位数字";
+    }
 }

@@ -18,4 +18,11 @@ public class ConfigValidatorTest {
         assertEquals("AA:BB:CC:DD:EE:FF", ConfigValidator.displayDeviceName(null, "AA:BB:CC:DD:EE:FF"));
         assertEquals("未配置", ConfigValidator.displayDeviceName(null, ""));
     }
+
+    @Test public void requiresSixDigitWebTvLiveToken() {
+        assertEquals("配对码必须是 6 位数字", ConfigValidator.validateWebTvLiveToken(null));
+        assertEquals("配对码必须是 6 位数字", ConfigValidator.validateWebTvLiveToken("12345"));
+        assertEquals("配对码必须是 6 位数字", ConfigValidator.validateWebTvLiveToken("12a456"));
+        assertNull(ConfigValidator.validateWebTvLiveToken("123456"));
+    }
 }

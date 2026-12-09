@@ -19,9 +19,9 @@ public final class ProjectionTileService extends TileService {
         ProjectionTilePreset preset = new ConfigStore(this).getTvTilePreset();
         Tile tile = getQsTile();
         tile.setIcon(Icon.createWithResource(this, R.drawable.ic_projection_tile));
-        tile.setLabel(preset == null ? "自定义投屏" : preset.name());
+        tile.setLabel(preset == null ? "自定义电视" : preset.name());
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            tile.setSubtitle(preset == null ? "点击配置" : "极米 · 央视频");
+            tile.setSubtitle(preset == null ? "点击配置" : "极米 · WebTvLive");
         }
         tile.setState(Tile.STATE_INACTIVE);
         tile.updateTile();

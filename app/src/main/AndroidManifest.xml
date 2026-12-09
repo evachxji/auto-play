@@ -3,13 +3,14 @@
     <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" android:usesPermissionFlags="neverForLocation" />
     <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" />
+    <uses-permission android:name="android.permission.INTERNET" />
     <queries>
         <package android:name="com.tencent.qqmusic" />
         <package android:name="com.xgimi.zhushou" />
-        <package android:name="com.cctv.yangshipin.app.androidp" />
     </queries>
     <application
         android:allowBackup="true"
+        android:usesCleartextTraffic="true"
         android:icon="@mipmap/ic_launcher"
         android:label="自动播放"
         android:theme="@style/Theme.AutoPlay">

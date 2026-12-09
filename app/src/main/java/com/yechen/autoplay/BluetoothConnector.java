@@ -68,6 +68,10 @@ public final class BluetoothConnector implements StartCoordinator.BluetoothGatew
         requestNextAudioProfile();
     }
 
+    static boolean shouldRequestAudioProfile(int connectionState) {
+        return connectionState != BluetoothProfile.STATE_DISCONNECTED;
+    }
+
     static int[] audioProfileIds() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             return new int[]{BluetoothProfile.A2DP, BluetoothProfile.HEADSET,
@@ -88,8 +92,18 @@ public final class BluetoothConnector implements StartCoordinator.BluetoothGatew
             return;
         }
         final int profile = profiles[disconnectProfileIndex++];
+        final int step = disconnectProfileIndex;
         disconnectProfile = profile;
         try {
+            if (!shouldRequestAudioProfile(adapter.getProfileConnectionState(profile))) {
+                requestNextAudioProfile();
+                return;
+            }
+            handler.postDelayed(() -> {
+                if (disconnecting && disconnectProfile == profile && disconnectProfileIndex == step) {
+                    finishAudioDisconnect("断开蓝牙音频超时，请检查系统蓝牙状态");
+                }
+            }, 5_000);
             boolean accepted = adapter.getProfileProxy(context, new BluetoothProfile.ServiceListener() {
                 @Override public void onServiceConnected(int connectedProfile, BluetoothProfile proxy) {
                     if (!disconnecting || connectedProfile != disconnectProfile) {

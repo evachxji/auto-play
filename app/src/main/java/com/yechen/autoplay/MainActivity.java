@@ -18,6 +18,8 @@ import android.graphics.drawable.Icon;
 import android.os.Build;
 import android.os.Bundle;
 import android.service.quicksettings.TileService;
+import android.text.InputFilter;
+import android.text.InputType;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
@@ -50,6 +52,7 @@ public final class MainActivity extends Activity {
     private QQMusicPlayer music;
     private StartCoordinator coordinator;
     private ProjectionPlayer projection;
+    private WebTvLiveClient webTvLive;
     private ProjectionStartCoordinator projectionCoordinator;
     private View speakerPage;
     private View tvPage;
@@ -100,11 +103,13 @@ public final class MainActivity extends Activity {
         bluetooth = new BluetoothConnector(this);
         music = new QQMusicPlayer(this);
         projection = new ProjectionPlayer(this);
+        webTvLive = new WebTvLiveClient(this);
         buildUi();
         coordinator = new StartCoordinator(bluetooth, music, new StartCoordinator.Callback() {
-            @Override public void onStatus(String message) {}
+            @Override public void onStatus(String message) { android.util.Log.i("AutoPlay", message); }
             @Override public void onSuccess(String message) {}
             @Override public void onError(String message) {
+                android.util.Log.e("AutoPlay", message);
                 Toast.makeText(MainActivity.this, message, Toast.LENGTH_LONG).show();
             }
             @Override public void onFinished() {
@@ -112,18 +117,35 @@ public final class MainActivity extends Activity {
                 updateActionState(startButton, speakerCancelButton, false, "开始播放");
             }
         });
-        projectionCoordinator = new ProjectionStartCoordinator(projection, bluetooth, projection,
+        ProjectionStartCoordinator.LiveTvGateway projectionGateway =
+                new ProjectionStartCoordinator.LiveTvGateway() {
+                    @Override public String label() { return config.getTvApplication().label(); }
+                    @Override public void play(TvChannel channel, StartCoordinator.ResultCallback callback) {
+                        if (config.getTvApplication() == ProjectionApplication.WEBTV_LIVE) {
+                            webTvLive.play(channel, callback);
+                        } else {
+                            projection.play(channel, callback);
+                        }
+                    }
+                };
+        projectionCoordinator = new ProjectionStartCoordinator(projection, bluetooth, projectionGateway,
                 new ProjectionStartCoordinator.Callback() {
-                    @Override public void onStatus(String message) {}
+                    @Override public void onStatus(String message) {
+                        android.util.Log.i("AutoPlay", message);
+                        tvStartButton.setText(message);
+                    }
                     @Override public void onSuccess(String message) {
+                        android.util.Log.i("AutoPlay", message);
                         Toast.makeText(MainActivity.this, message, Toast.LENGTH_LONG).show();
+                        bringMainActivityToFront();
                     }
                     @Override public void onError(String message) {
+                        android.util.Log.e("AutoPlay", message);
                         Toast.makeText(MainActivity.this, message, Toast.LENGTH_LONG).show();
                     }
                     @Override public void onFinished() {
                         televisionRunning = false;
-                        updateActionState(tvStartButton, tvCancelButton, false, "开机并投屏");
+                        updateActionState(tvStartButton, tvCancelButton, false, "开机并播放");
                     }
                 });
         handleAutoStart(getIntent(), savedInstanceState != null);
@@ -151,6 +173,12 @@ public final class MainActivity extends Activity {
             updateSelection();
             startButton.post(this::beginStart);
         }
+    }
+
+    private void bringMainActivityToFront() {
+        Intent intent = new Intent(this, MainActivity.class);
+        intent.addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        startActivity(intent);
     }
 
     @Override protected void onNewIntent(Intent intent) {
@@ -469,7 +497,8 @@ public final class MainActivity extends Activity {
         scroll.addView(content, new ScrollView.LayoutParams(-1, -1));
         page.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
 
-        TextView subtitle = Ui.text(this, "极米开机与央视频投屏，一次完成。", 15, Ui.MUTED);
+        TextView subtitle = Ui.text(this,
+                "极米开机、断开手机蓝牙音频，再由所选电视应用播放。", 15, Ui.MUTED);
         LinearLayout.LayoutParams subtitleParams = new LinearLayout.LayoutParams(-1, -2);
         subtitleParams.setMargins(0, dp(12), 0, dp(26));
         content.addView(subtitle, subtitleParams);
@@ -479,9 +508,7 @@ public final class MainActivity extends Activity {
                 choiceDialog = Ui.showChoicePicker(this, "选择播放设备",
                         java.util.Collections.singletonList("极米投影仪"), 0, index -> {}));
         addDivider(card);
-        tvAppName = addPickerRow(card, "应用程序", "央视频", v ->
-                choiceDialog = Ui.showChoicePicker(this, "选择应用程序",
-                        java.util.Collections.singletonList("央视频"), 0, index -> {}));
+        tvAppName = addPickerRow(card, "应用程序", "", v -> showProjectionApplicationPicker());
         addDivider(card);
         tvChannelName = addPickerRow(card, "直播频道", "", v -> showTvChannelPicker());
         content.addView(card);
@@ -515,7 +542,7 @@ public final class MainActivity extends Activity {
         content.addView(new Space(this), new LinearLayout.LayoutParams(1, 0, 0.55f));
 
         tvStartButton = new Button(this);
-        tvStartButton.setText("开机并投屏");
+        tvStartButton.setText("开机并播放");
         Ui.stylePrimary(tvStartButton);
         tvStartButton.setOnClickListener(v -> beginProjection());
         tvCancelButton = createCancelButton(true);
@@ -545,6 +572,75 @@ public final class MainActivity extends Activity {
         View divider = new View(this);
         divider.setBackgroundColor(0xFFE7E9E1);
         card.addView(divider, new LinearLayout.LayoutParams(-1, dp(1)));
+    }
+
+    private void showProjectionApplicationPicker() {
+        ProjectionApplication[] applications = ProjectionApplication.values();
+        List<String> names = new ArrayList<>();
+        int selected = 0;
+        for (ProjectionApplication application : applications) {
+            names.add(application.label());
+            if (application == config.getTvApplication()) selected = names.size() - 1;
+        }
+        choiceDialog = Ui.showChoicePicker(this, "选择电视应用", names, selected, index -> {
+            ProjectionApplication application = applications[index];
+            config.saveTvApplication(application);
+            updateTvSelection();
+            if (application.requiresPairing()) showWebTvLiveSettings();
+        });
+    }
+
+    private void showWebTvLiveSettings() {
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        TextView difference = Ui.text(this,
+                "两种应用实现方式不同：WebTvLive 由手机发送局域网指令，Z7X 自己播放；"
+                        + "央视频由手机无障碍操作，并通过 DLNA 投屏到 Z7X。", 12, Ui.MUTED);
+        difference.setLineSpacing(0, 1.2f);
+        content.addView(difference, new LinearLayout.LayoutParams(-1, -2));
+        TextView guide = Ui.text(this,
+                "在 Z7X 打开 WebTvLive → 系统设置 → 局域网控制，查看六位数字配对码。", 14, Ui.MUTED);
+        guide.setLineSpacing(0, 1.2f);
+        LinearLayout.LayoutParams guideParams = new LinearLayout.LayoutParams(-1, -2);
+        guideParams.setMargins(0, dp(12), 0, dp(4));
+        content.addView(guide, guideParams);
+        EditText hostInput = new EditText(this);
+        hostInput.setSingleLine(true);
+        hostInput.setText(config.getWebTvLiveHost());
+        hostInput.setHint("Z7X 局域网地址");
+        content.addView(hostInput, new LinearLayout.LayoutParams(-1, dp(56)));
+        EditText tokenInput = new EditText(this);
+        tokenInput.setSingleLine(true);
+        tokenInput.setInputType(InputType.TYPE_CLASS_NUMBER);
+        tokenInput.setFilters(new InputFilter[]{new InputFilter.LengthFilter(6)});
+        String savedToken = config.getWebTvLiveToken();
+        if (ConfigValidator.validateWebTvLiveToken(savedToken) == null) {
+            tokenInput.setText(savedToken);
+        }
+        tokenInput.setHint("六位配对码");
+        content.addView(tokenInput, new LinearLayout.LayoutParams(-1, dp(56)));
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle("配置 WebTvLive")
+                .setNegativeButton("取消", null)
+                .setPositiveButton("保存", (d, which) -> {
+                    String host = hostInput.getText().toString().trim();
+                    String token = tokenInput.getText().toString().trim();
+                    if (host.isEmpty()) {
+                        Toast.makeText(this, "Z7X 局域网地址不能为空", Toast.LENGTH_LONG).show();
+                        return;
+                    }
+                    String tokenError = ConfigValidator.validateWebTvLiveToken(token);
+                    if (tokenError != null) {
+                        Toast.makeText(this, tokenError, Toast.LENGTH_LONG).show();
+                        return;
+                    }
+                    config.saveWebTvLive(host, 43827, token);
+                    updateTvSelection();
+                })
+                .create();
+        dialog.setView(content, dp(24), dp(16), dp(24), 0);
+        choiceDialog = dialog;
+        dialog.show();
     }
 
     private void showTvChannelPicker() {
@@ -580,7 +676,8 @@ public final class MainActivity extends Activity {
 
     private void showProjectionTileDialog() {
         TvChannel channel = config.getTvChannel();
-        showTileDialog(channel.label(), "极米投影仪 · 央视频", "例如：客厅看新闻",
+        showTileDialog(channel.label(), "极米投影仪 · " + config.getTvApplication().label(),
+                "例如：客厅看新闻",
                 name -> saveProjectionTile(new ProjectionTilePreset(name, channel.id())));
     }
 
@@ -697,7 +794,7 @@ public final class MainActivity extends Activity {
         AlertDialog dialog = new AlertDialog.Builder(this)
                 .setTitle("手动添加磁贴")
                 .setMessage("1. 下拉控制中心，进入“编辑磁贴”。\n"
-                        + "2. 找到“自定义音箱”“自定义投屏”或“" + presetName + "”。\n"
+                        + "2. 找到“自定义音箱”“自定义电视”或“" + presetName + "”。\n"
                         + "3. 按住磁贴，拖入已启用区域。")
                 .setPositiveButton("知道了", null)
                 .create();
@@ -714,6 +811,17 @@ public final class MainActivity extends Activity {
     }
 
     private void beginProjection(TvChannel channel) {
+        ProjectionApplication application = config.getTvApplication();
+        android.util.Log.i("AutoPlay", "begin projection flow app=" + application.id()
+                + " channel=" + channel.id());
+        if (application.requiresPairing()) {
+            String tokenError = ConfigValidator.validateWebTvLiveToken(config.getWebTvLiveToken());
+            if (tokenError != null) {
+                showWebTvLiveSettings();
+                Toast.makeText(this, tokenError, Toast.LENGTH_LONG).show();
+                return;
+            }
+        }
         if (televisionRunning || projectionPending) {
             Toast.makeText(this, "电视/投影流程正在运行，请稍候", Toast.LENGTH_SHORT).show();
             return;
@@ -730,7 +838,7 @@ public final class MainActivity extends Activity {
         projectionChannel = channel;
         projectionServiceRetries = 0;
         projectionPending = true;
-        updateActionState(tvStartButton, tvCancelButton, true, "开机并投屏");
+        updateActionState(tvStartButton, tvCancelButton, true, "开机并播放");
         if (!bluetooth.hasPermission()) {
             requestPermissions(new String[]{Manifest.permission.BLUETOOTH_CONNECT},
                     REQUEST_PROJECTION_PERMISSION);
@@ -766,9 +874,10 @@ public final class MainActivity extends Activity {
     }
 
     private void finishProjectionPendingWithError(String message) {
+        android.util.Log.e("AutoPlay", message);
         projectionPending = false;
         televisionRunning = false;
-        updateActionState(tvStartButton, tvCancelButton, false, "开机并投屏");
+        updateActionState(tvStartButton, tvCancelButton, false, "开机并播放");
         Toast.makeText(this, message, Toast.LENGTH_LONG).show();
     }
 
@@ -916,9 +1025,11 @@ public final class MainActivity extends Activity {
             projectionPending = false;
             bluetooth.close();
             music.close();
+            webTvLive.cancel();
+            QQMusicAccessibilityService.cancelPending();
             projectionCoordinator.cancel();
             televisionRunning = false;
-            updateActionState(tvStartButton, tvCancelButton, false, "开机并投屏");
+            updateActionState(tvStartButton, tvCancelButton, false, "开机并播放");
         } else {
             if (!speakerRunning && !startPending) return;
             startPending = false;
@@ -954,7 +1065,7 @@ public final class MainActivity extends Activity {
         if (requestCode == REQUEST_PROJECTION_ENABLE) {
             if (!projectionPending) return;
             if (resultCode == RESULT_OK || bluetooth.isEnabled()) continueProjection();
-            else finishProjectionPendingWithError("未开启蓝牙，已取消投屏");
+            else finishProjectionPendingWithError("未开启蓝牙，已取消播放");
             return;
         }
         if (requestCode != REQUEST_ENABLE || !startPending) return;
@@ -1004,7 +1115,10 @@ public final class MainActivity extends Activity {
 
     private void updateTvSelection() {
         tvDeviceName.setText("极米投影仪");
-        tvAppName.setText("央视频");
+        ProjectionApplication application = config.getTvApplication();
+        tvAppName.setText(application == ProjectionApplication.WEBTV_LIVE
+                && ConfigValidator.validateWebTvLiveToken(config.getWebTvLiveToken()) != null
+                ? "WebTvLive（未配对）" : application.label());
         tvChannelName.setText(config.getTvChannel().label());
     }
 
@@ -1029,6 +1143,7 @@ public final class MainActivity extends Activity {
         if (choiceDialog != null) choiceDialog.dismiss();
         bluetooth.close();
         music.close();
+        webTvLive.close();
         super.onDestroy();
     }
 

@@ -9,8 +9,6 @@ public final class ProjectionPlayer implements ProjectionStartCoordinator.Projec
     static final String XGIMI_PACKAGE = "com.xgimi.zhushou";
     static final String YANGSHIPIN_PACKAGE = "com.cctv.yangshipin.app.androidp";
     static final String DEFAULT_PROJECTOR_NAME = "我的Z7X 高亮版";
-    private static final String YANGSHIPIN_OPEN_ACTIVITY =
-            "com.tencent.videolite.android.component.literoute.OpenActivity";
     private final Context context;
     private final ConfigStore config;
 
@@ -30,7 +28,9 @@ public final class ProjectionPlayer implements ProjectionStartCoordinator.Projec
         }
     }
 
-    @Override public void cast(TvChannel channel, StartCoordinator.ResultCallback callback) {
+    @Override public String label() { return "央视频"; }
+
+    @Override public void play(TvChannel channel, StartCoordinator.ResultCallback callback) {
         boolean shortcut = ProjectionShortcut.matches(config.getLastCastTarget(), channel,
                 DEFAULT_PROJECTOR_NAME);
         if (shortcut) {
@@ -50,9 +50,7 @@ public final class ProjectionPlayer implements ProjectionStartCoordinator.Projec
     private void startCast(TvChannel channel, boolean shortcut,
             StartCoordinator.ResultCallback callback) {
         StartCoordinator.ResultCallback tracking = new StartCoordinator.ResultCallback() {
-            @Override public void onSuccess() {
-                callback.onSuccess();
-            }
+            @Override public void onSuccess() { callback.onSuccess(); }
             @Override public void onError(String message) {
                 config.clearLastCastTarget();
                 callback.onError(message);

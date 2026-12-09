@@ -6,4 +6,4 @@
     android:canPerformGestures="true"
     android:description="@string/qqmusic_accessibility_description"
     android:notificationTimeout="100"
-    android:packageNames="com.tencent.qqmusic,com.android.settings,com.xgimi.zhushou,com.cctv.yangshipin.app.androidp,com.bbk.launcher2" />
+    android:packageNames="com.tencent.qqmusic,com.android.settings,com.xgimi.zhushou" />

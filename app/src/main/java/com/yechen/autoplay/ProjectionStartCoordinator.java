@@ -10,7 +10,8 @@ public final class ProjectionStartCoordinator {
     }
 
     public interface LiveTvGateway {
-        void cast(TvChannel channel, StartCoordinator.ResultCallback callback);
+        String label();
+        void play(TvChannel channel, StartCoordinator.ResultCallback callback);
     }
 
     public interface Callback {
@@ -47,10 +48,10 @@ public final class ProjectionStartCoordinator {
                 audio.disconnectConnected(new StartCoordinator.ResultCallback() {
                     @Override public void onSuccess() {
                         if (!isRunning(request)) return;
-                        callback.onStatus("蓝牙音频已断开，正在打开央视频…");
-                        liveTv.cast(channel, new StartCoordinator.ResultCallback() {
+                        callback.onStatus("蓝牙音频已断开，正在通过 " + liveTv.label() + " 播放…");
+                        liveTv.play(channel, new StartCoordinator.ResultCallback() {
                             @Override public void onSuccess() {
-                                finish(request, "已发起投屏：" + channel.label(), null);
+                                finish(request, "正在播放：" + channel.label(), null);
                             }
                             @Override public void onError(String message) {
                                 finish(request, null, message);
