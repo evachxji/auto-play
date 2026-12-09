@@ -40,18 +40,25 @@ public final class ProjectionStartCoordinator {
         if (running) return;
         running = true;
         final int request = ++generation;
-        callback.onStatus("正在打开极米投影并开机…");
+        final String liveTvLabel = liveTv.label();
+        final int totalSteps = "WebTvLive".equals(liveTvLabel) ? 6 : 8;
+        callback.onStatus("（1/" + totalSteps + "）正在打开极米投影并检查开机状态");
         projector.powerOn(new StartCoordinator.ResultCallback() {
             @Override public void onSuccess() {
                 if (!isRunning(request)) return;
-                callback.onStatus("极米开机检查已完成，正在断开蓝牙音频设备…");
+                callback.onStatus("（2/" + totalSteps + "）极米投影已就绪，正在断开手机蓝牙音频");
                 audio.disconnectConnected(new StartCoordinator.ResultCallback() {
                     @Override public void onSuccess() {
                         if (!isRunning(request)) return;
-                        callback.onStatus("蓝牙音频已断开，正在通过 " + liveTv.label() + " 播放…");
+                        callback.onStatus("WebTvLive".equals(liveTvLabel)
+                                ? "（3/6）蓝牙音频已断开，正在连接 Z7X 上的 WebTvLive"
+                                : "（3/8）蓝牙音频已断开，正在打开央视频");
                         liveTv.play(channel, new StartCoordinator.ResultCallback() {
+                            @Override public void onStatus(String message) { if (isRunning(request)) callback.onStatus(message); }
                             @Override public void onSuccess() {
-                                finish(request, "正在播放：" + channel.label(), null);
+                                finish(request, "WebTvLive".equals(liveTvLabel)
+                                        ? "（6/6）播放成功，Z7X 正在播放「" + channel.label() + "」"
+                                        : "（8/8）投屏成功，正在播放「" + channel.label() + "」", null);
                             }
                             @Override public void onError(String message) {
                                 finish(request, null, message);

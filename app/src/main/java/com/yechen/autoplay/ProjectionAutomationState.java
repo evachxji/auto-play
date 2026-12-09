@@ -51,6 +51,30 @@ public final class ProjectionAutomationState {
     public boolean isProjector() { return projector; }
     public boolean isShortcut() { return shortcut; }
     public TvChannel channel() { return channel; }
+    String progressMessage() {
+        if (projector) return null;
+        if (shortcut) {
+            if (step == SHORTCUT_HOME || step == SHORTCUT_CLICK) {
+                return "（4/8）正在使用已保存的央视频一键投屏入口";
+            }
+            if (step == CAST_CONFIRM) {
+                return "（7/8）正在连接投影设备「" + ProjectionPlayer.DEFAULT_PROJECTOR_NAME + "」";
+            }
+            return null;
+        }
+        if (step == ENTER_TV) return "（4/8）央视频已打开，正在进入「电视」直播页";
+        if (step == SELECT_CCTV || step == OPEN_CHANNELS || step == SELECT_CHANNEL) {
+            return "（5/8）正在展开频道列表并选择「" + channel.label() + "」";
+        }
+        if (step == OPEN_CAST) {
+            return "（6/8）已选择「" + channel.label() + "」，正在打开投屏入口";
+        }
+        if (step == SELECT_DEVICE || step == CAST_CONFIRM) {
+            return "（7/8）正在连接投影设备「" + ProjectionPlayer.DEFAULT_PROJECTOR_NAME + "」";
+        }
+        return null;
+    }
+
     public void advance() {
         step = step == SHORTCUT_CLICK ? CAST_CONFIRM : step + 1;
     }

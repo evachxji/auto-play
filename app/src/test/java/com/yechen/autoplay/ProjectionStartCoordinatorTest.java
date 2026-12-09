@@ -25,10 +25,11 @@ public class ProjectionStartCoordinatorTest {
     }
 
     private static class FakeLiveTv implements ProjectionStartCoordinator.LiveTvGateway {
+        String label = "WebTvLive";
         TvChannel channel;
         StartCoordinator.ResultCallback pending;
         int calls;
-        @Override public String label() { return "WebTvLive"; }
+        @Override public String label() { return label; }
         @Override public void play(TvChannel channel, StartCoordinator.ResultCallback callback) {
             this.channel = channel;
             pending = callback;
@@ -70,8 +71,22 @@ public class ProjectionStartCoordinatorTest {
         audio.pending.onSuccess();
         assertSame(channel, liveTv.channel);
         liveTv.pending.onSuccess();
-        assertTrue(events.values.contains("success:正在播放：CCTV-1 综合"));
+        assertTrue(events.values.contains("status:（1/6）正在打开极米投影并检查开机状态"));
+        assertTrue(events.values.contains("status:（2/6）极米投影已就绪，正在断开手机蓝牙音频"));
+        assertTrue(events.values.contains("status:（3/6）蓝牙音频已断开，正在连接 Z7X 上的 WebTvLive"));
+        assertTrue(events.values.contains("success:（6/6）播放成功，Z7X 正在播放「CCTV-1 综合」"));
         assertEquals("finished", events.values.get(events.values.size() - 1));
+    }
+
+    @Test public void reportsYangshipinProgressAndSuccess() {
+        create();
+        liveTv.label = "央视频";
+        coordinator.start(new TvChannel("cctv6", "CCTV-6 电影"));
+        projector.pending.onSuccess();
+        audio.pending.onSuccess();
+        liveTv.pending.onSuccess();
+        assertTrue(events.values.contains("status:（3/8）蓝牙音频已断开，正在打开央视频"));
+        assertTrue(events.values.contains("success:（8/8）投屏成功，正在播放「CCTV-6 电影」"));
     }
 
     @Test public void projectorFailureStopsBeforeAudioAndLiveTv() {
@@ -120,6 +135,16 @@ public class ProjectionStartCoordinatorTest {
         projector.pending.onError("失败");
         coordinator.start(new TvChannel("cctv3", "CCTV-3 综艺"));
         assertEquals(3, projector.calls);
+    }
+
+    @Test public void cancelRejectsLateLiveTvStatus() {
+        create().start(new TvChannel("cctv1", "CCTV-1 综合"));
+        projector.pending.onSuccess();
+        audio.pending.onSuccess();
+        coordinator.cancel();
+        int eventCount = events.values.size();
+        liveTv.pending.onStatus("过期提示");
+        assertEquals(eventCount, events.values.size());
     }
 
     @Test public void cancelStopsAutomationAndRejectsLateCallbacks() {

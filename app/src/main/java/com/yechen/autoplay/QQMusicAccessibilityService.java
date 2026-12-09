@@ -6,15 +6,21 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.Path;
+import android.graphics.PixelFormat;
 import android.graphics.Rect;
+import android.graphics.drawable.GradientDrawable;
 import android.media.AudioManager;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.provider.Settings;
 import android.util.Log;
+import android.view.Gravity;
+import android.view.View;
+import android.view.WindowManager;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
+import android.widget.TextView;
 import java.util.HashSet;
 import java.util.Set;
 
@@ -30,6 +36,7 @@ public final class QQMusicAccessibilityService extends AccessibilityService {
             "com.cctv.yangshipin.app.androidp:id/data_channel";
     private static QQMusicAccessibilityService instance;
     private final Handler handler = new Handler(Looper.getMainLooper());
+    private final Handler statusHandler = new Handler(Looper.getMainLooper());
     private final Runnable processRunnable = new Runnable() {
         @Override public void run() { processWindow(); }
     };
@@ -41,12 +48,19 @@ public final class QQMusicAccessibilityService extends AccessibilityService {
     private long projectionShortcutFallbackAt;
     private int projectionShortcutSwipes;
     private StartCoordinator.ResultCallback callback;
+    private View statusView;
+    private String lastStatus;
     private PlaybackSource source;
     private boolean verifying;
     private long startedAt;
     private long lastBackAt;
 
     public static boolean isReady() { return instance != null; }
+
+    public static boolean showStatus(String message, boolean longDuration) {
+        QQMusicAccessibilityService current = instance;
+        return current != null && current.showStatusOverlay(message, longDuration);
+    }
 
     public static boolean isEnabled(Context context) {
         String enabled = Settings.Secure.getString(context.getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
@@ -97,6 +111,8 @@ public final class QQMusicAccessibilityService extends AccessibilityService {
         cancelInternal();
         projectionState = projection;
         this.callback = callback;
+        lastStatus = null;
+        reportStatus(projectionState.progressMessage());
         projectionReadyAt = 0;
         lastProjectionActionAt = 0;
         projectionShortcutFallbackAt = projection.isShortcut()
@@ -129,6 +145,8 @@ public final class QQMusicAccessibilityService extends AccessibilityService {
         this.source = source;
         this.callback = callback;
         this.state = new AutomationState(source);
+        lastStatus = null;
+        reportStatus(state.progressMessage());
         verifying = false;
         startedAt = SystemClock.elapsedRealtime();
         lastBackAt = 0;
@@ -159,6 +177,70 @@ public final class QQMusicAccessibilityService extends AccessibilityService {
         boolean clicked = clickExact(root, "允许", true, true);
         if (clicked) Log.i("AutoPlay", "confirmed Bluetooth enable request");
         return clicked;
+    }
+
+    private boolean showStatusOverlay(String message, boolean longDuration) {
+        WindowManager windowManager = (WindowManager) getSystemService(WINDOW_SERVICE);
+        if (windowManager == null) return false;
+        dismissStatusOverlay();
+        TextView text = new TextView(this);
+        text.setText(message);
+        text.setTextSize(16);
+        text.setTextColor(0xFFFFFFFF);
+        text.setGravity(Gravity.CENTER);
+        text.setPadding(dp(20), dp(12), dp(20), dp(12));
+        text.setMaxWidth(getResources().getDisplayMetrics().widthPixels - dp(48));
+        text.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        GradientDrawable background = new GradientDrawable();
+        background.setColor(0xF2282828);
+        background.setCornerRadius(dp(24));
+        text.setBackground(background);
+        text.setElevation(dp(4));
+        WindowManager.LayoutParams params = new WindowManager.LayoutParams(
+                WindowManager.LayoutParams.WRAP_CONTENT,
+                WindowManager.LayoutParams.WRAP_CONTENT,
+                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                        | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                PixelFormat.TRANSLUCENT);
+        params.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
+        params.y = dp(80);
+        params.windowAnimations = android.R.style.Animation_Toast;
+        try {
+            windowManager.addView(text, params);
+        } catch (RuntimeException e) {
+            Log.w("AutoPlay", "status overlay failed", e);
+            return false;
+        }
+        statusView = text;
+        statusHandler.postDelayed(() -> {
+            if (statusView == text) dismissStatusOverlay();
+        }, longDuration ? 3_500 : 2_200);
+        return true;
+    }
+
+    private void dismissStatusOverlay() {
+        statusHandler.removeCallbacksAndMessages(null);
+        if (statusView == null) return;
+        WindowManager windowManager = (WindowManager) getSystemService(WINDOW_SERVICE);
+        if (windowManager != null) {
+            try {
+                windowManager.removeViewImmediate(statusView);
+            } catch (RuntimeException ignored) {
+            }
+        }
+        statusView = null;
+    }
+
+    private int dp(int value) {
+        return (int) (value * getResources().getDisplayMetrics().density + 0.5f);
+    }
+
+    private void reportStatus(String message) {
+        if (message == null || message.equals(lastStatus) || callback == null) return;
+        lastStatus = message;
+        callback.onStatus(message);
     }
 
     private void scheduleProcess(long delayMs) {
@@ -210,6 +292,7 @@ public final class QQMusicAccessibilityService extends AccessibilityService {
             scheduleProcess(150);
             return;
         }
+        reportStatus(state.progressMessage());
         if (clickExact(root, target)) {
             Log.i("AutoPlay", "clicked " + target + " for " + source.id());
             state.advance();
@@ -239,6 +322,9 @@ public final class QQMusicAccessibilityService extends AccessibilityService {
                 PageSnapshot page = new PageSnapshot(root);
                 boolean playerPage = state.isKnownPlayerPage(
                         page.has("返回"), page.has("上一曲"), page.has("下一曲"));
+                if (state.isSourcePageVisible("播放", page.has("刷歌") || playerPage)) {
+                    reportStatus(state.progressMessage());
+                }
                 if (state.isSourcePageVisible("播放", page.has("刷歌") || playerPage)
                         && clickExact(root, "播放")) {
                     Log.i("AutoPlay", "clicked 播放 for " + source.id());
@@ -291,6 +377,7 @@ public final class QQMusicAccessibilityService extends AccessibilityService {
             processProjector(root, page);
             return;
         }
+        reportStatus(projectionState.progressMessage());
         switch (projectionState.step()) {
             case ProjectionAutomationState.ENTER_TV:
                 if (page.has("展开全部频道") || page.has("收起") || page.hasId(CAST_BUTTON_ID)) {
@@ -456,6 +543,8 @@ public final class QQMusicAccessibilityService extends AccessibilityService {
         Log.i("AutoPlay", reason + "，改用完整投屏流程");
         new ConfigStore(this).clearLastCastTarget();
         projectionState = ProjectionAutomationState.cast(projectionState.channel());
+        reportStatus("快捷投屏未成功，正在改用完整投屏流程");
+        reportStatus(projectionState.progressMessage());
         projectionShortcutFallbackAt = 0;
         projectionReadyAt = 0;
         lastProjectionActionAt = 0;
@@ -618,6 +707,7 @@ public final class QQMusicAccessibilityService extends AccessibilityService {
         state = null;
         projectionState = null;
         callback = null;
+        lastStatus = null;
         verifying = false;
     }
 
@@ -626,6 +716,7 @@ public final class QQMusicAccessibilityService extends AccessibilityService {
     @Override public void onInterrupt() { finishError("自动播放控制已中断"); }
 
     @Override public void onDestroy() {
+        dismissStatusOverlay();
         cancelInternal();
         if (instance == this) instance = null;
         super.onDestroy();

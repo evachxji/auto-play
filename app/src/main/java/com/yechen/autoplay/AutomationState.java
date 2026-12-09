@@ -54,5 +54,19 @@ public final class AutomationState {
         return "首页".equals(target) || "我的".equals(target) || "刷歌".equals(target);
     }
 
+    String progressMessage() {
+        String target = nextTarget();
+        if ("我的".equals(target)) return "（3/6）QQ 音乐已打开，正在进入「我的」";
+        if ("首页".equals(target)) return "（3/6）QQ 音乐已打开，正在进入「首页」";
+        if ("收藏".equals(target)) return "（4/6）正在打开《我的收藏》";
+        if ("每日30首".equals(target)) return "（4/6）正在打开《每日30首》";
+        if ("刷歌".equals(target)) return "（4/6）正在进入「刷歌」";
+        if ("全部播放".equals(target)) {
+            return "（5/6）已进入《" + source.label() + "》，正在点击「全部播放」";
+        }
+        if ("播放".equals(target)) return "（5/6）已进入「刷歌」，正在点击「播放」";
+        return null;
+    }
+
     public void advance() { step++; }
 }

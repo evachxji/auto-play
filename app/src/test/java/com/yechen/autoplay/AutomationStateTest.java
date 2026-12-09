@@ -84,6 +84,30 @@ public class AutomationStateTest {
         assertTrue(radio.isSourcePageVisible("首页", false));
     }
 
+    @Test public void reportsApprovedProgressForEveryPlaybackSource() {
+        AutomationState favorites = new AutomationState(PlaybackSource.FAVORITES);
+        assertEquals("（3/6）QQ 音乐已打开，正在进入「我的」", favorites.progressMessage());
+        favorites.advance();
+        assertEquals("（4/6）正在打开《我的收藏》", favorites.progressMessage());
+        favorites.advance();
+        assertEquals("（5/6）已进入《我的收藏》，正在点击「全部播放」", favorites.progressMessage());
+
+        AutomationState daily = new AutomationState(PlaybackSource.DAILY_30);
+        daily.advance();
+        assertEquals("（4/6）正在打开《每日30首》", daily.progressMessage());
+        daily.advance();
+        assertEquals("（5/6）已进入《每日30首》，正在点击「全部播放」", daily.progressMessage());
+
+        AutomationState radio = new AutomationState(PlaybackSource.RADIO);
+        assertEquals("（3/6）QQ 音乐已打开，正在进入「首页」", radio.progressMessage());
+        radio.advance();
+        assertEquals("（4/6）正在进入「刷歌」", radio.progressMessage());
+        radio.advance();
+        assertEquals("（5/6）已进入「刷歌」，正在点击「播放」", radio.progressMessage());
+        radio.advance();
+        assertNull(radio.progressMessage());
+    }
+
     @Test public void radioOpensHomeAndFeedThenOffersPlayFallback() {
         AutomationState state = new AutomationState(PlaybackSource.RADIO);
         assertEquals("首页", state.nextTarget());

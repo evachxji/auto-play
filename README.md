@@ -2,7 +2,13 @@
 
 一款原生 Android 小应用：连接已配对的蓝牙音箱播放 QQ 音乐，也可唤醒 Z7X、断开手机占用的蓝牙音频，再用央视频投屏或让 Z7X 上的 WebTvLive 直接播放指定 CCTV 频道。
 
-[下载 v1.0 APK](https://github.com/evachxji/auto-play/releases/download/v1.0/auto-play-v1.0.apk) · [查看 Releases](https://github.com/evachxji/auto-play/releases)
+[下载 v2.1 APK](https://github.com/evachxji/auto-play/releases/download/v2.1/auto-play-v2.1.apk) · [查看 Releases](https://github.com/evachxji/auto-play/releases)
+
+## 界面
+
+| 音箱播放 | 电视/投影 |
+| --- | --- |
+| <img src="docs/images/speaker-tab.png" alt="音箱播放标签页" width="360"> | <img src="docs/images/projection-tab.png" alt="电视和投影标签页" width="360"> |
 
 ## 功能
 
@@ -11,8 +17,9 @@
 - 保存设备名称和地址快照；关闭蓝牙后仍显示设备名称，并可离线切换设备。
 - 点击「开始播放」后，自动确认本应用发起的蓝牙开启弹窗，再连接所选设备。
 - 电视页支持 CCTV-1 至 CCTV-17（含 CCTV-5+）共 18 个频道；央视频通过手机无障碍操作并投屏，WebTvLive 则由 Z7X 接收局域网指令并播放。
-- 提供「AP-收藏」「AP-30首」「AP-随机」3 个快捷设置磁贴。
-- 通过 ADB 授权后可自动恢复本应用的无障碍服务，不借用、不修改 GKD 的服务或规则。
+- 音箱和电视/投影均支持最多 8 个用户自定义控制中心磁贴，分别保存播放来源、投影应用和频道配置。
+- 通过 ADB 授权后可自动恢复本应用的无障碍服务，并保留系统已有的其他服务。
+- 执行期间在中下方显示分步提示；跨应用时使用不拦截触摸的无障碍临时浮层，不产生系统通知。
 - QQ 音乐出现未识别页面或开屏广告时只等待，不主动点击「跳过」「关闭」等按钮。
 
 ## 环境要求
@@ -26,13 +33,13 @@
 
 ## 安装
 
-下载 Release 中的 `auto-play-v1.0.apk` 并安装，也可以通过 ADB 安装：
+下载 Release 中的 `auto-play-v2.1.apk` 并安装，也可以通过 ADB 安装：
 
 ```powershell
-adb install -r auto-play-v1.0.apk
+adb install -r auto-play-v2.1.apk
 ```
 
-v1.0 附件由 `assembleRelease` 生成，使用独立 release keystore 签名。旧 debug 版与 release 版证书不同，已安装旧版的用户需要先卸载再安装；卸载会清除本应用配置。
+v2.1 附件由 `assembleRelease` 生成，使用独立 release keystore 签名。旧 debug 版与 release 版证书不同，已安装旧版的用户需要先卸载再安装；卸载会清除本应用配置。
 
 ## 首次使用
 
@@ -78,21 +85,16 @@ adb shell dumpsys package com.yechen.autoplay | Select-String WRITE_SECURE_SETTI
 
 卸载、撤销权限、系统安全策略或厂商省电限制仍可能停用服务。重启手机后的恢复情况需要按机型验证。
 
-### 与 GKD 的关系
-
-本应用不调用 GKD 的 API、规则或进程，也不启停 GKD。授权恢复只追加或保留本应用的组件。QQ 音乐开屏广告可继续交给 GKD 处理，本应用不会与 GKD 争抢点击。
-
 ## 快捷设置磁贴
 
-在系统快捷设置编辑界面添加：
+点击主页右上角的磁贴按钮，保存方案后按系统提示添加到控制中心：
 
-| 磁贴 | 行为 |
-| --- | --- |
-| AP-收藏 | 保存「我的收藏」为当前来源并开始播放 |
-| AP-30首 | 保存「每日 30 首」为当前来源并开始播放 |
-| AP-随机 | 保存「随便听听」为当前来源并开始播放 |
+| 磁贴 | 保存内容 | 数量 |
+| --- | --- | --- |
+| 音箱 | 自定义名称、音箱地址和播放来源 | 最多 8 个 |
+| 电视/投影 | 自定义名称、投影应用和直播频道 | 最多 8 个 |
 
-磁贴沿用主页保存的音箱。首次使用前仍需在主页选择设备并完成权限配置。
+磁贴只发送自动启动请求，权限检查、蓝牙连接、播放和投屏仍由主页统一协调。首次使用前需完成对应配置。
 
 ## Release 签名
 
@@ -145,7 +147,7 @@ adb shell dumpsys media_session
 adb shell dumpsys audio | Select-String mBluetoothName
 ```
 
-发布前需完成干净构建、全部单元测试和真机冒烟。详细记录见 [真机验证文档](docs/verification/2026-12-04.md)。
+发布前需完成干净构建、全部单元测试和真机冒烟。详细记录见 [真机验证文档](docs/verification/2026-12-09-progress-toast.md)。
 
 ## 项目结构
 
@@ -157,7 +159,11 @@ app/src/main/java/com/yechen/autoplay/
 ├── StartCoordinator.java              # 串行连接蓝牙并启动播放
 ├── QQMusicAccessibilityService.java   # 蓝牙弹窗确认与 QQ 页面自动化
 ├── AutomationState.java               # 播放来源的页面状态机
-└── AutoPlayTileService.java           # 快捷设置磁贴入口
+├── ProjectionStartCoordinator.java    # 投影启动协调
+├── WebTvLiveClient.java               # Z7X 局域网播放与真实状态确认
+├── SpeakerTileService.java            # 音箱自定义磁贴
+├── ProjectionTileService.java         # 投影自定义磁贴
+└── TileSlotAllocator.java             # 磁贴槽位分配
 ```
 
 ## 隐私与安全边界

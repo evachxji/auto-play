@@ -45,6 +45,7 @@ public final class MainActivity extends Activity {
     private static final int REQUEST_PROJECTION_ENABLE = 14;
     private static final long TAB_ANIMATION_MS = 280;
     private static final long PAGE_EXIT_ANIMATION_MS = 170;
+    private static final long TILE_RECREATE_DELAY_MS = 1_000;
     private static final String ACCESSIBILITY_COMMAND =
             "adb shell pm grant com.yechen.autoplay android.permission.WRITE_SECURE_SETTINGS";
     private ConfigStore config;
@@ -76,6 +77,7 @@ public final class MainActivity extends Activity {
     private boolean speakerRunning;
     private boolean televisionRunning;
     private boolean projectionPending;
+    private boolean tileReplacementPending;
     private int projectionServiceRetries;
     private AlertDialog choiceDialog;
     private TextView deviceName;
@@ -87,6 +89,8 @@ public final class MainActivity extends Activity {
     private Button startButton;
     private Button speakerCancelButton;
     private boolean startPending;
+    private Toast statusToast;
+    private String lastStatusMessage;
     private final BroadcastReceiver bluetoothStateReceiver = new BroadcastReceiver() {
         @Override public void onReceive(Context context, Intent intent) {
             if (intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR)
@@ -106,11 +110,14 @@ public final class MainActivity extends Activity {
         webTvLive = new WebTvLiveClient(this);
         buildUi();
         coordinator = new StartCoordinator(bluetooth, music, new StartCoordinator.Callback() {
-            @Override public void onStatus(String message) { android.util.Log.i("AutoPlay", message); }
-            @Override public void onSuccess(String message) {}
+            @Override public void onStatus(String message) { showStatus(message); }
+            @Override public void onSuccess(String message) {
+                android.util.Log.i("AutoPlay", message);
+                showResult(message);
+            }
             @Override public void onError(String message) {
                 android.util.Log.e("AutoPlay", message);
-                Toast.makeText(MainActivity.this, message, Toast.LENGTH_LONG).show();
+                showResult(message);
             }
             @Override public void onFinished() {
                 speakerRunning = false;
@@ -130,18 +137,17 @@ public final class MainActivity extends Activity {
                 };
         projectionCoordinator = new ProjectionStartCoordinator(projection, bluetooth, projectionGateway,
                 new ProjectionStartCoordinator.Callback() {
-                    @Override public void onStatus(String message) {
-                        android.util.Log.i("AutoPlay", message);
+                    @Override public void onStatus(String message) { showStatus(message);
                         tvStartButton.setText(message);
                     }
                     @Override public void onSuccess(String message) {
                         android.util.Log.i("AutoPlay", message);
-                        Toast.makeText(MainActivity.this, message, Toast.LENGTH_LONG).show();
+                        showResult(message);
                         bringMainActivityToFront();
                     }
                     @Override public void onError(String message) {
                         android.util.Log.e("AutoPlay", message);
-                        Toast.makeText(MainActivity.this, message, Toast.LENGTH_LONG).show();
+                        showResult(message);
                     }
                     @Override public void onFinished() {
                         televisionRunning = false;
@@ -154,17 +160,22 @@ public final class MainActivity extends Activity {
     private void handleAutoStart(Intent intent, boolean restored) {
         if (AutoStartRequest.shouldStartProjection(intent.getAction(), restored)) {
             selectTab(true);
-            ProjectionTilePreset preset = config.getTvTilePreset();
+            int slot = intent.getIntExtra(AutoStartRequest.EXTRA_TILE_SLOT, -1);
+            ProjectionTilePreset preset = config.getTvTilePreset(slot);
             if (preset == null) {
                 Toast.makeText(this, "磁贴方案已失效，请重新保存", Toast.LENGTH_LONG).show();
                 return;
             }
+            config.saveTvChannel(preset.channelId());
+            config.saveTvApplication(preset.application());
+            updateSelection();
             tvStartButton.post(() -> beginProjection(preset.channel()));
             return;
         }
         if (AutoStartRequest.shouldStart(intent.getAction(), restored)) {
             selectTab(false);
-            SpeakerTilePreset preset = config.getSpeakerTilePreset();
+            int slot = intent.getIntExtra(AutoStartRequest.EXTRA_TILE_SLOT, -1);
+            SpeakerTilePreset preset = config.getSpeakerTilePreset(slot);
             if (preset == null) {
                 Toast.makeText(this, "磁贴方案已失效，请重新保存", Toast.LENGTH_LONG).show();
                 return;
@@ -173,6 +184,32 @@ public final class MainActivity extends Activity {
             updateSelection();
             startButton.post(this::beginStart);
         }
+    }
+
+    private void showStatus(String message) {
+        if (message.equals(lastStatusMessage)) return;
+        lastStatusMessage = message;
+        android.util.Log.i("AutoPlay", message);
+        if (QQMusicAccessibilityService.showStatus(message, false)) {
+            if (statusToast != null) statusToast.cancel();
+            return;
+        }
+        showToast(message, Toast.LENGTH_SHORT);
+    }
+
+    private void showResult(String message) {
+        lastStatusMessage = null;
+        if (QQMusicAccessibilityService.showStatus(message, true)) {
+            if (statusToast != null) statusToast.cancel();
+            return;
+        }
+        showToast(message, Toast.LENGTH_LONG);
+    }
+
+    private void showToast(String message, int duration) {
+        if (statusToast != null) statusToast.cancel();
+        statusToast = Toast.makeText(getApplicationContext(), message, duration);
+        statusToast.show();
     }
 
     private void bringMainActivityToFront() {
@@ -676,9 +713,11 @@ public final class MainActivity extends Activity {
 
     private void showProjectionTileDialog() {
         TvChannel channel = config.getTvChannel();
-        showTileDialog(channel.label(), "极米投影仪 · " + config.getTvApplication().label(),
+        ProjectionApplication application = config.getTvApplication();
+        showTileDialog(channel.label(), "极米投影仪 · " + application.label(),
                 "例如：客厅看新闻",
-                name -> saveProjectionTile(new ProjectionTilePreset(name, channel.id())));
+                name -> saveProjectionTile(new ProjectionTilePreset(
+                        name, channel.id(), application.id())));
     }
 
     private void showTileDialog(String defaultName, String detail, String hint,
@@ -749,15 +788,86 @@ public final class MainActivity extends Activity {
     }
 
     private void saveSpeakerTile(SpeakerTilePreset preset) {
-        config.saveSpeakerTilePreset(preset);
-        SpeakerTileService.refresh(this);
-        finishTileSave(SpeakerTileService.class, preset.name(), R.drawable.ic_control);
+        if (tileReplacementPending) {
+            Toast.makeText(this, "正在替换最早创建的磁贴，请稍候", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        int slot = config.firstFreeSpeakerTileSlot();
+        if (slot < 0) {
+            int oldestSlot = config.oldestSpeakerTileSlot();
+            SpeakerTilePreset oldest = config.getSpeakerTilePreset(oldestSlot);
+            if (oldest != null) confirmTileReplacement(oldest.name(), preset.name(),
+                    () -> replaceSpeakerTile(oldestSlot, preset));
+            return;
+        }
+        saveSpeakerTile(slot, preset);
+    }
+
+    private void saveSpeakerTile(int slot, SpeakerTilePreset preset) {
+        SpeakerTileService.setEnabled(this, slot, true);
+        config.saveSpeakerTilePreset(slot, preset);
+        SpeakerTileService.refresh(this, slot);
+        finishTileSave(SpeakerTileService.serviceClass(slot), preset.name(), R.drawable.ic_control);
+    }
+
+    private void replaceSpeakerTile(int slot, SpeakerTilePreset preset) {
+        tileReplacementPending = true;
+        SpeakerTileService.setEnabled(this, slot, false);
+        config.clearSpeakerTilePreset(slot);
+        startButton.postDelayed(() -> {
+            tileReplacementPending = false;
+            saveSpeakerTile(slot, preset);
+        }, TILE_RECREATE_DELAY_MS);
     }
 
     private void saveProjectionTile(ProjectionTilePreset preset) {
-        config.saveTvTilePreset(preset);
-        ProjectionTileService.refresh(this);
-        finishTileSave(ProjectionTileService.class, preset.name(), R.drawable.ic_projection_tile);
+        if (tileReplacementPending) {
+            Toast.makeText(this, "正在替换最早创建的磁贴，请稍候", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        int slot = config.firstFreeProjectionTileSlot();
+        if (slot < 0) {
+            int oldestSlot = config.oldestProjectionTileSlot();
+            ProjectionTilePreset oldest = config.getTvTilePreset(oldestSlot);
+            if (oldest != null) confirmTileReplacement(oldest.name(), preset.name(),
+                    () -> replaceProjectionTile(oldestSlot, preset));
+            return;
+        }
+        saveProjectionTile(slot, preset);
+    }
+
+    private void saveProjectionTile(int slot, ProjectionTilePreset preset) {
+        ProjectionTileService.setEnabled(this, slot, true);
+        config.saveTvTilePreset(slot, preset);
+        ProjectionTileService.refresh(this, slot);
+        finishTileSave(ProjectionTileService.serviceClass(slot), preset.name(),
+                R.drawable.ic_projection_tile);
+    }
+
+    private void replaceProjectionTile(int slot, ProjectionTilePreset preset) {
+        tileReplacementPending = true;
+        ProjectionTileService.setEnabled(this, slot, false);
+        config.clearTvTilePreset(slot);
+        tvStartButton.postDelayed(() -> {
+            tileReplacementPending = false;
+            saveProjectionTile(slot, preset);
+        }, TILE_RECREATE_DELAY_MS);
+    }
+
+    private void confirmTileReplacement(String oldestName, String newName, Runnable confirmed) {
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle("磁贴数量已达上限")
+                .setMessage("删除最早创建的磁贴「" + oldestName + "」，然后创建「" + newName + "」？")
+                .setNegativeButton("取消", null)
+                .setPositiveButton("删除并创建", (d, which) -> confirmed.run())
+                .create();
+        choiceDialog = dialog;
+        dialog.show();
+        if (dialog.getWindow() != null) {
+            dialog.getWindow().setBackgroundDrawable(Ui.rounded(this, 0xFFFFFFFF, 26));
+        }
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setTextColor(0xFF4B691E);
+        dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setTextColor(Ui.MUTED);
     }
 
     private void finishTileSave(Class<? extends TileService> service, String presetName, int icon) {
@@ -780,7 +890,7 @@ public final class MainActivity extends Activity {
                         if (result == StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED) {
                             Toast.makeText(this, "磁贴已添加到控制中心", Toast.LENGTH_LONG).show();
                         } else if (result == StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED) {
-                            Toast.makeText(this, "磁贴方案已更新", Toast.LENGTH_LONG).show();
+                            Toast.makeText(this, "磁贴已在控制中心", Toast.LENGTH_LONG).show();
                         } else {
                             showTileGuide(presetName);
                         }
@@ -830,6 +940,7 @@ public final class MainActivity extends Activity {
             Toast.makeText(this, "音箱播放流程正在运行，请稍候", Toast.LENGTH_SHORT).show();
             return;
         }
+        showStatus("正在检查运行权限");
         AccessibilitySettings.ensureEnabled(this);
         if (!QQMusicAccessibilityService.isEnabled(this)) {
             showAccessibilityGuide();
@@ -840,6 +951,7 @@ public final class MainActivity extends Activity {
         projectionPending = true;
         updateActionState(tvStartButton, tvCancelButton, true, "开机并播放");
         if (!bluetooth.hasPermission()) {
+            showStatus("正在请求附近设备权限");
             requestPermissions(new String[]{Manifest.permission.BLUETOOTH_CONNECT},
                     REQUEST_PROJECTION_PERMISSION);
             return;
@@ -851,6 +963,7 @@ public final class MainActivity extends Activity {
         if (!projectionPending) return;
         if (!bluetooth.isEnabled()) {
             try {
+                showStatus("正在开启蓝牙，请允许系统请求");
                 startActivityForResult(new Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE),
                         REQUEST_PROJECTION_ENABLE);
                 return;
@@ -860,6 +973,7 @@ public final class MainActivity extends Activity {
             }
         }
         if (!QQMusicAccessibilityService.isReady()) {
+            showStatus("正在等待自动控制服务就绪");
             if (projectionServiceRetries++ < 20) {
                 tvStartButton.postDelayed(this::continueProjection, 250);
             } else {
@@ -878,7 +992,7 @@ public final class MainActivity extends Activity {
         projectionPending = false;
         televisionRunning = false;
         updateActionState(tvStartButton, tvCancelButton, false, "开机并播放");
-        Toast.makeText(this, message, Toast.LENGTH_LONG).show();
+        showResult(message);
     }
 
     private void showDevicePicker() {
@@ -983,6 +1097,7 @@ public final class MainActivity extends Activity {
             showDevicePicker();
             return;
         }
+        showStatus("正在检查运行权限");
         AccessibilitySettings.ensureEnabled(this);
         if (!QQMusicAccessibilityService.isEnabled(this)) {
             showAccessibilityGuide();
@@ -991,6 +1106,7 @@ public final class MainActivity extends Activity {
         startPending = true;
         updateActionState(startButton, speakerCancelButton, true, "开始播放");
         if (!bluetooth.hasPermission()) {
+            showStatus("正在请求附近设备权限");
             requestPermissions(new String[]{Manifest.permission.BLUETOOTH_CONNECT}, REQUEST_PERMISSION);
             return;
         }
@@ -1001,6 +1117,7 @@ public final class MainActivity extends Activity {
         if (!startPending) return;
         if (!bluetooth.isEnabled()) {
             try {
+                showStatus("正在开启蓝牙，请允许系统请求");
                 startActivityForResult(new Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE), REQUEST_ENABLE);
                 return;
             } catch (RuntimeException e) {
@@ -1010,13 +1127,14 @@ public final class MainActivity extends Activity {
         }
         startPending = false;
         speakerRunning = true;
+        showStatus("（1/6）正在连接蓝牙音箱「" + deviceName.getText() + "」");
         coordinator.start(config.getAddress(), config.getSource());
     }
 
     private void finishPendingWithError(String message) {
         startPending = false;
         updateActionState(startButton, speakerCancelButton, false, "开始播放");
-        Toast.makeText(this, message, Toast.LENGTH_LONG).show();
+        showResult(message);
     }
 
     private void cancelAutomation(boolean television) {
@@ -1039,7 +1157,7 @@ public final class MainActivity extends Activity {
             speakerRunning = false;
             updateActionState(startButton, speakerCancelButton, false, "开始播放");
         }
-        Toast.makeText(this, "已取消自动播放", Toast.LENGTH_SHORT).show();
+        showStatus(television ? "已取消视频投影" : "已取消音乐播放");
     }
 
     @Override public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
@@ -1140,6 +1258,7 @@ public final class MainActivity extends Activity {
     }
 
     @Override protected void onDestroy() {
+        if (statusToast != null) statusToast.cancel();
         if (choiceDialog != null) choiceDialog.dismiss();
         bluetooth.close();
         music.close();

@@ -50,6 +50,27 @@ public class ProjectionAutomationStateTest {
         }
     }
 
+    @Test public void reportsApprovedFullAndShortcutCastProgress() {
+        ProjectionAutomationState full = ProjectionAutomationState.cast(
+                new TvChannel("cctv13", "CCTV-13 新闻"));
+        assertEquals("（4/8）央视频已打开，正在进入「电视」直播页", full.progressMessage());
+        full.advance();
+        assertEquals("（5/8）正在展开频道列表并选择「CCTV-13 新闻」", full.progressMessage());
+        full.advance();
+        full.advance();
+        full.advance();
+        assertEquals("（6/8）已选择「CCTV-13 新闻」，正在打开投屏入口", full.progressMessage());
+        full.advance();
+        assertEquals("（7/8）正在连接投影设备「我的Z7X 高亮版」", full.progressMessage());
+
+        ProjectionAutomationState shortcut = ProjectionAutomationState.shortcutCast(
+                new TvChannel("cctv6", "CCTV-6 电影"));
+        assertEquals("（4/8）正在使用已保存的央视频一键投屏入口", shortcut.progressMessage());
+        shortcut.advance();
+        shortcut.advance();
+        assertEquals("（7/8）正在连接投影设备「我的Z7X 高亮版」", shortcut.progressMessage());
+    }
+
     @Test public void shortcutCastSkipsDirectlyToConfirmationAfterClickingHomeIcon() {
         ProjectionAutomationState state = ProjectionAutomationState.shortcutCast(
                 new TvChannel("cctv6", "CCTV-6 电影"));

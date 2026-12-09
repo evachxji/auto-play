@@ -54,7 +54,8 @@ public class StartCoordinatorTest {
         bluetooth.pending.onSuccess();
         assertEquals(PlaybackSource.FAVORITES, music.source);
         music.pending.onSuccess();
-        assertTrue(events.values.contains("success:已开始播放：我的收藏"));
+        assertTrue(events.values.contains("status:（2/6）蓝牙音箱连接成功，正在打开 QQ 音乐"));
+        assertTrue(events.values.contains("success:（6/6）已开始播放：《我的收藏》"));
         assertEquals("finished", events.values.get(events.values.size() - 1));
     }
 
@@ -91,6 +92,15 @@ public class StartCoordinatorTest {
         bluetooth.pending.onError("失败");
         coordinator.start("EE:FF", PlaybackSource.FAVORITES);
         assertEquals("EE:FF", bluetooth.address);
+    }
+
+    @Test public void cancelRejectsLateMusicStatus() {
+        create().start("AA:BB", PlaybackSource.DAILY_30);
+        bluetooth.pending.onSuccess();
+        coordinator.cancel();
+        int eventCount = events.values.size();
+        music.pending.onStatus("过期提示");
+        assertEquals(eventCount, events.values.size());
     }
 
     @Test public void cancelStopsAutomationAndRejectsLateCallbacks() {

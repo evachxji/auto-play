@@ -16,9 +16,27 @@ public class ProjectionTilePresetTest {
         assertEquals("CCTV-1 综合", new ProjectionTilePreset(null, "cctv1").name());
     }
 
+    @Test public void savesProjectionApplicationWithChannel() {
+        ProjectionTilePreset preset = new ProjectionTilePreset("新闻", "cctv13", "yangshipin");
+        assertEquals(ProjectionApplication.YANGSHIPIN, preset.application());
+        assertEquals("cctv13", preset.channelId());
+    }
+
+    @Test public void legacyPresetDefaultsToWebTvLive() {
+        assertEquals(ProjectionApplication.WEBTV_LIVE,
+                new ProjectionTilePreset("新闻", "cctv13").application());
+    }
+
     @Test public void missingOrUnknownChannelIsRejected() {
         assertThrows(IllegalArgumentException.class, () -> new ProjectionTilePreset("投屏", null));
         assertThrows(IllegalArgumentException.class, () -> new ProjectionTilePreset("投屏", ""));
         assertThrows(IllegalArgumentException.class, () -> new ProjectionTilePreset("投屏", "removed"));
+    }
+
+    @Test public void unknownApplicationIsRejected() {
+        assertThrows(IllegalArgumentException.class,
+                () -> new ProjectionTilePreset("投屏", "cctv1", "removed"));
+        assertThrows(IllegalArgumentException.class,
+                () -> new ProjectionTilePreset("投屏", "cctv1", null));
     }
 }

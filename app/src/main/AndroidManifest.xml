@@ -25,7 +25,147 @@
             </intent-filter>
         </service>
         <service
+            android:name=".SpeakerTileService$Slot1"
+            android:label="@string/tile_speaker"
+            android:icon="@drawable/ic_control"
+            android:exported="true"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+        <service
+            android:name=".SpeakerTileService$Slot2"
+            android:label="@string/tile_speaker"
+            android:icon="@drawable/ic_control"
+            android:exported="true"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+        <service
+            android:name=".SpeakerTileService$Slot3"
+            android:label="@string/tile_speaker"
+            android:icon="@drawable/ic_control"
+            android:exported="true"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+        <service
+            android:name=".SpeakerTileService$Slot4"
+            android:label="@string/tile_speaker"
+            android:icon="@drawable/ic_control"
+            android:exported="true"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+        <service
+            android:name=".SpeakerTileService$Slot5"
+            android:label="@string/tile_speaker"
+            android:icon="@drawable/ic_control"
+            android:exported="true"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+        <service
+            android:name=".SpeakerTileService$Slot6"
+            android:label="@string/tile_speaker"
+            android:icon="@drawable/ic_control"
+            android:exported="true"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+        <service
+            android:name=".SpeakerTileService$Slot7"
+            android:label="@string/tile_speaker"
+            android:icon="@drawable/ic_control"
+            android:exported="true"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+        <service
             android:name=".ProjectionTileService"
+            android:label="@string/tile_projection"
+            android:icon="@drawable/ic_projection_tile"
+            android:exported="true"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+        <service
+            android:name=".ProjectionTileService$Slot1"
+            android:label="@string/tile_projection"
+            android:icon="@drawable/ic_projection_tile"
+            android:exported="true"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+        <service
+            android:name=".ProjectionTileService$Slot2"
+            android:label="@string/tile_projection"
+            android:icon="@drawable/ic_projection_tile"
+            android:exported="true"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+        <service
+            android:name=".ProjectionTileService$Slot3"
+            android:label="@string/tile_projection"
+            android:icon="@drawable/ic_projection_tile"
+            android:exported="true"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+        <service
+            android:name=".ProjectionTileService$Slot4"
+            android:label="@string/tile_projection"
+            android:icon="@drawable/ic_projection_tile"
+            android:exported="true"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+        <service
+            android:name=".ProjectionTileService$Slot5"
+            android:label="@string/tile_projection"
+            android:icon="@drawable/ic_projection_tile"
+            android:exported="true"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+        <service
+            android:name=".ProjectionTileService$Slot6"
+            android:label="@string/tile_projection"
+            android:icon="@drawable/ic_projection_tile"
+            android:exported="true"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+        <service
+            android:name=".ProjectionTileService$Slot7"
             android:label="@string/tile_projection"
             android:icon="@drawable/ic_projection_tile"
             android:exported="true"

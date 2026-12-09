@@ -50,6 +50,7 @@ public final class ProjectionPlayer implements ProjectionStartCoordinator.Projec
     private void startCast(TvChannel channel, boolean shortcut,
             StartCoordinator.ResultCallback callback) {
         StartCoordinator.ResultCallback tracking = new StartCoordinator.ResultCallback() {
+            @Override public void onStatus(String message) { callback.onStatus(message); }
             @Override public void onSuccess() { callback.onSuccess(); }
             @Override public void onError(String message) {
                 config.clearLastCastTarget();

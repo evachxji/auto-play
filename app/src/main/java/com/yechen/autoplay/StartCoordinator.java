@@ -4,6 +4,7 @@ public final class StartCoordinator {
     public interface ResultCallback {
         void onSuccess();
         void onError(String message);
+        default void onStatus(String message) {}
     }
 
     public interface BluetoothGateway {
@@ -37,14 +38,14 @@ public final class StartCoordinator {
         if (running) return;
         running = true;
         final int request = ++generation;
-        callback.onStatus("正在连接蓝牙音箱…");
         bluetooth.connect(address, new ResultCallback() {
             @Override public void onSuccess() {
                 if (!isRunning(request)) return;
-                callback.onStatus("蓝牙已连接，正在启动 QQ 音乐…");
+                callback.onStatus("（2/6）蓝牙音箱连接成功，正在打开 QQ 音乐");
                 music.play(source, new ResultCallback() {
+                    @Override public void onStatus(String message) { if (isRunning(request)) callback.onStatus(message); }
                     @Override public void onSuccess() {
-                        finish(request, "已开始播放：" + source.label(), null);
+                        finish(request, "（6/6）已开始播放：《" + source.label() + "》", null);
                     }
                     @Override public void onError(String message) { finish(request, null, message); }
                 });

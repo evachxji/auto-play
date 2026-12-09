@@ -9,6 +9,8 @@ import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -54,6 +56,9 @@ public class WebTvLiveClientTest {
         assertTrue(callback.success);
         assertNull(callback.error);
         assertTrue(statusCalls.get() >= 2);
+        assertEquals(java.util.Arrays.asList(
+                "（4/6）WebTvLive 已连接，正在发送「CCTV-13 新闻」播放指令",
+                "（5/6）播放指令已接受，正在等待「CCTV-13 新闻」开始播放"), callback.statuses);
     }
 
     @Test public void fallbackIsReportedAsFailureWithActualChannel() {
@@ -149,6 +154,8 @@ public class WebTvLiveClientTest {
     }
     private static class TestCallback implements StartCoordinator.ResultCallback {
         boolean success; String error;
+        final List<String> statuses = new ArrayList<>();
+        public void onStatus(String message) { statuses.add(message); }
         @Override public void onSuccess() { success = true; }
         @Override public void onError(String message) { error = message; }
     }

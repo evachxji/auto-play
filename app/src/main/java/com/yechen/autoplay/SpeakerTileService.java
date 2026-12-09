@@ -7,16 +7,43 @@ import android.graphics.drawable.Icon;
 import android.os.Build;
 import android.service.quicksettings.Tile;
 import android.service.quicksettings.TileService;
+import java.util.Arrays;
+import java.util.List;
 
-public final class SpeakerTileService extends TileService {
-    public static void refresh(android.content.Context context) {
-        TileService.requestListeningState(context,
-                new ComponentName(context, SpeakerTileService.class));
+public class SpeakerTileService extends TileService {
+    private static final List<Class<? extends TileService>> SERVICES = Arrays.asList(
+            SpeakerTileService.class, Slot1.class, Slot2.class, Slot3.class,
+            Slot4.class, Slot5.class, Slot6.class, Slot7.class);
+
+    static Class<? extends TileService> serviceClass(int slot) {
+        if (!TileSlotAllocator.isValid(slot)) throw new IllegalArgumentException("Invalid tile slot");
+        return SERVICES.get(slot);
     }
+
+    static int slotForClass(Class<?> service) {
+        int slot = SERVICES.indexOf(service);
+        if (slot < 0) throw new IllegalArgumentException("Unknown tile service");
+        return slot;
+    }
+
+    static void setEnabled(android.content.Context context, int slot, boolean enabled) {
+        context.getPackageManager().setComponentEnabledSetting(
+                new ComponentName(context, serviceClass(slot)),
+                enabled ? android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+                        : android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                android.content.pm.PackageManager.DONT_KILL_APP);
+    }
+
+    static void refresh(android.content.Context context, int slot) {
+        TileService.requestListeningState(context,
+                new ComponentName(context, serviceClass(slot)));
+    }
+
+    private int slot() { return slotForClass(getClass()); }
 
     @Override public void onStartListening() {
         super.onStartListening();
-        SpeakerTilePreset preset = new ConfigStore(this).getSpeakerTilePreset();
+        SpeakerTilePreset preset = new ConfigStore(this).getSpeakerTilePreset(slot());
         Tile tile = getQsTile();
         tile.setIcon(Icon.createWithResource(this, R.drawable.ic_control));
         tile.setLabel(preset == null ? "自定义音箱" : preset.name());
@@ -29,18 +56,33 @@ public final class SpeakerTileService extends TileService {
 
     @Override public void onClick() {
         super.onClick();
+        int slot = slot();
         Intent intent = new Intent(this, MainActivity.class)
                 .setAction(AutoStartRequest.ACTION)
+                .putExtra(AutoStartRequest.EXTRA_TILE_SLOT, slot)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
                         | Intent.FLAG_ACTIVITY_CLEAR_TOP
                         | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             PendingIntent pendingIntent = PendingIntent.getActivity(
-                    this, 20, intent,
+                    this, 20 + slot, intent,
                     PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
             startActivityAndCollapse(pendingIntent);
         } else {
             startActivityAndCollapse(intent);
         }
     }
+
+    @Override public void onTileRemoved() {
+        new ConfigStore(this).clearSpeakerTilePreset(slot());
+        super.onTileRemoved();
+    }
+
+    public static final class Slot1 extends SpeakerTileService {}
+    public static final class Slot2 extends SpeakerTileService {}
+    public static final class Slot3 extends SpeakerTileService {}
+    public static final class Slot4 extends SpeakerTileService {}
+    public static final class Slot5 extends SpeakerTileService {}
+    public static final class Slot6 extends SpeakerTileService {}
+    public static final class Slot7 extends SpeakerTileService {}
 }

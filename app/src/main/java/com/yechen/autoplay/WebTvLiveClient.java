@@ -79,6 +79,8 @@ public final class WebTvLiveClient implements ProjectionStartCoordinator.LiveTvG
     private void execute(int request, TvChannel channel, StartCoordinator.ResultCallback callback) {
         try {
             waitUntilReady(request);
+            status(request, callback, "（4/6）WebTvLive 已连接，正在发送「"
+                    + channel.label() + "」播放指令");
             String commandId = UUID.randomUUID().toString();
             if (logger != null) logger.info("WebTvLive request channel=" + channel.id() + " command=" + commandId);
             JSONObject body = new JSONObject()
@@ -88,6 +90,8 @@ public final class WebTvLiveClient implements ProjectionStartCoordinator.LiveTvG
             if (accepted.status == 401) throw new IOException("配对码错误，请重新配置");
             if (accepted.status == 429) throw new IOException(errorMessage(accepted));
             if (accepted.status != 202) throw new IOException("WebTvLive 拒绝播放指令：" + errorMessage(accepted));
+            status(request, callback, "（5/6）播放指令已接受，正在等待「"
+                    + channel.label() + "」开始播放");
             waitForPlayback(request, commandId, channel, callback);
         } catch (Exception e) {
             fail(request, callback, e.getMessage() == null ? "连接 WebTvLive 失败" : e.getMessage());
@@ -190,6 +194,12 @@ public final class WebTvLiveClient implements ProjectionStartCoordinator.LiveTvG
         } catch (JSONException e) {
             return "HTTP " + response.status;
         }
+    }
+
+    private void status(int request, StartCoordinator.ResultCallback callback, String message) {
+        callbackExecutor.execute(() -> {
+            if (isCurrent(request)) callback.onStatus(message);
+        });
     }
 
     private boolean isCurrent(int request) { return generation.get() == request; }
