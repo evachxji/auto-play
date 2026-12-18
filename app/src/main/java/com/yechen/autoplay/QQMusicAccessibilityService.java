@@ -6,21 +6,15 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.Path;
-import android.graphics.PixelFormat;
 import android.graphics.Rect;
-import android.graphics.drawable.GradientDrawable;
 import android.media.AudioManager;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.provider.Settings;
 import android.util.Log;
-import android.view.Gravity;
-import android.view.View;
-import android.view.WindowManager;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
-import android.widget.TextView;
 import java.util.HashSet;
 import java.util.Set;
 
@@ -36,7 +30,6 @@ public final class QQMusicAccessibilityService extends AccessibilityService {
             "com.cctv.yangshipin.app.androidp:id/data_channel";
     private static QQMusicAccessibilityService instance;
     private final Handler handler = new Handler(Looper.getMainLooper());
-    private final Handler statusHandler = new Handler(Looper.getMainLooper());
     private final Runnable processRunnable = new Runnable() {
         @Override public void run() { processWindow(); }
     };
@@ -48,7 +41,7 @@ public final class QQMusicAccessibilityService extends AccessibilityService {
     private long projectionShortcutFallbackAt;
     private int projectionShortcutSwipes;
     private StartCoordinator.ResultCallback callback;
-    private View statusView;
+    private AutomationOverlay overlay;
     private String lastStatus;
     private PlaybackSource source;
     private boolean verifying;
@@ -59,7 +52,13 @@ public final class QQMusicAccessibilityService extends AccessibilityService {
 
     public static boolean showStatus(String message, boolean longDuration) {
         QQMusicAccessibilityService current = instance;
-        return current != null && current.showStatusOverlay(message, longDuration);
+        if (current == null || current.overlay == null) return false;
+        current.overlay.show(message);
+        return true;
+    }
+
+    public static void completeStatus() {
+        if (instance != null && instance.overlay != null) instance.overlay.complete();
     }
 
     public static boolean isEnabled(Context context) {
@@ -136,6 +135,8 @@ public final class QQMusicAccessibilityService extends AccessibilityService {
     @Override protected void onServiceConnected() {
         super.onServiceConnected();
         instance = this;
+        if (overlay != null) overlay.hide();
+        overlay = new AutomationOverlay(this);
         Log.i("AutoPlay", "accessibility service connected");
     }
 
@@ -177,64 +178,6 @@ public final class QQMusicAccessibilityService extends AccessibilityService {
         boolean clicked = clickExact(root, "允许", true, true);
         if (clicked) Log.i("AutoPlay", "confirmed Bluetooth enable request");
         return clicked;
-    }
-
-    private boolean showStatusOverlay(String message, boolean longDuration) {
-        WindowManager windowManager = (WindowManager) getSystemService(WINDOW_SERVICE);
-        if (windowManager == null) return false;
-        dismissStatusOverlay();
-        TextView text = new TextView(this);
-        text.setText(message);
-        text.setTextSize(16);
-        text.setTextColor(0xFFFFFFFF);
-        text.setGravity(Gravity.CENTER);
-        text.setPadding(dp(20), dp(12), dp(20), dp(12));
-        text.setMaxWidth(getResources().getDisplayMetrics().widthPixels - dp(48));
-        text.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        GradientDrawable background = new GradientDrawable();
-        background.setColor(0xF2282828);
-        background.setCornerRadius(dp(24));
-        text.setBackground(background);
-        text.setElevation(dp(4));
-        WindowManager.LayoutParams params = new WindowManager.LayoutParams(
-                WindowManager.LayoutParams.WRAP_CONTENT,
-                WindowManager.LayoutParams.WRAP_CONTENT,
-                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
-                        | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
-                        | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-                PixelFormat.TRANSLUCENT);
-        params.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
-        params.y = dp(80);
-        params.windowAnimations = android.R.style.Animation_Toast;
-        try {
-            windowManager.addView(text, params);
-        } catch (RuntimeException e) {
-            Log.w("AutoPlay", "status overlay failed", e);
-            return false;
-        }
-        statusView = text;
-        statusHandler.postDelayed(() -> {
-            if (statusView == text) dismissStatusOverlay();
-        }, longDuration ? 3_500 : 2_200);
-        return true;
-    }
-
-    private void dismissStatusOverlay() {
-        statusHandler.removeCallbacksAndMessages(null);
-        if (statusView == null) return;
-        WindowManager windowManager = (WindowManager) getSystemService(WINDOW_SERVICE);
-        if (windowManager != null) {
-            try {
-                windowManager.removeViewImmediate(statusView);
-            } catch (RuntimeException ignored) {
-            }
-        }
-        statusView = null;
-    }
-
-    private int dp(int value) {
-        return (int) (value * getResources().getDisplayMetrics().density + 0.5f);
     }
 
     private void reportStatus(String message) {
@@ -708,6 +651,7 @@ public final class QQMusicAccessibilityService extends AccessibilityService {
         projectionState = null;
         callback = null;
         lastStatus = null;
+        if (overlay != null) overlay.hide();
         verifying = false;
     }
 
@@ -716,7 +660,6 @@ public final class QQMusicAccessibilityService extends AccessibilityService {
     @Override public void onInterrupt() { finishError("自动播放控制已中断"); }
 
     @Override public void onDestroy() {
-        dismissStatusOverlay();
         cancelInternal();
         if (instance == this) instance = null;
         super.onDestroy();

@@ -7,11 +7,10 @@ import java.nio.file.Paths;
 import org.junit.Test;
 
 public class ExecutionProgressContractTest {
-    @Test public void activityShowsExecutionStatusesWithOneReplaceableToast() throws Exception {
+    @Test public void activityForwardsExecutionStatusesToAutomationOverlay() throws Exception {
         String source = source("MainActivity.java");
-        assertTrue(source.contains("private Toast statusToast;"));
-        assertTrue(source.contains("statusToast.cancel()"));
         assertTrue(source.contains("onStatus(String message) { showStatus(message);"));
+        assertTrue(source.contains("QQMusicAccessibilityService.showStatus(message, false)"));
         assertTrue(source.contains("（1/6）正在连接蓝牙音箱「"));
         assertTrue(source.contains("正在请求附近设备权限"));
         assertTrue(source.contains("正在开启蓝牙，请允许系统请求"));
@@ -23,14 +22,12 @@ public class ExecutionProgressContractTest {
     }
 
     @Test public void crossAppStatusesUseNonTouchAccessibilityOverlay() throws Exception {
-        String service = source("QQMusicAccessibilityService.java");
-        assertTrue(service.contains("WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY"));
-        assertTrue(service.contains("WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE"));
-        assertTrue(service.contains("WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE"));
-        assertTrue(service.contains("removeViewImmediate(statusView)"));
+        String overlay = source("AutomationOverlay.java");
+        assertTrue(overlay.contains("WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY"));
+        assertTrue(overlay.contains("WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE"));
+        assertTrue(overlay.contains("WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE"));
         String activity = source("MainActivity.java");
         assertTrue(activity.contains("QQMusicAccessibilityService.showStatus(message, false)"));
-        assertTrue(activity.contains("QQMusicAccessibilityService.showStatus(message, true)"));
     }
 
     @Test public void accessibilityReportsApprovedMusicAndCastSteps() throws Exception {

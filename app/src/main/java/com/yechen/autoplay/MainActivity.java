@@ -113,11 +113,10 @@ public final class MainActivity extends Activity {
             @Override public void onStatus(String message) { showStatus(message); }
             @Override public void onSuccess(String message) {
                 android.util.Log.i("AutoPlay", message);
-                showResult(message);
+                QQMusicAccessibilityService.completeStatus();
             }
             @Override public void onError(String message) {
                 android.util.Log.e("AutoPlay", message);
-                showResult(message);
             }
             @Override public void onFinished() {
                 speakerRunning = false;
@@ -142,12 +141,11 @@ public final class MainActivity extends Activity {
                     }
                     @Override public void onSuccess(String message) {
                         android.util.Log.i("AutoPlay", message);
-                        showResult(message);
+                        QQMusicAccessibilityService.completeStatus();
                         bringMainActivityToFront();
                     }
                     @Override public void onError(String message) {
                         android.util.Log.e("AutoPlay", message);
-                        showResult(message);
                     }
                     @Override public void onFinished() {
                         televisionRunning = false;
@@ -190,19 +188,11 @@ public final class MainActivity extends Activity {
         if (message.equals(lastStatusMessage)) return;
         lastStatusMessage = message;
         android.util.Log.i("AutoPlay", message);
-        if (QQMusicAccessibilityService.showStatus(message, false)) {
-            if (statusToast != null) statusToast.cancel();
-            return;
-        }
-        showToast(message, Toast.LENGTH_SHORT);
+        QQMusicAccessibilityService.showStatus(message, false);
     }
 
     private void showResult(String message) {
         lastStatusMessage = null;
-        if (QQMusicAccessibilityService.showStatus(message, true)) {
-            if (statusToast != null) statusToast.cancel();
-            return;
-        }
         showToast(message, Toast.LENGTH_LONG);
     }
 
@@ -1157,7 +1147,6 @@ public final class MainActivity extends Activity {
             speakerRunning = false;
             updateActionState(startButton, speakerCancelButton, false, "开始播放");
         }
-        showStatus(television ? "已取消视频投影" : "已取消音乐播放");
     }
 
     @Override public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
